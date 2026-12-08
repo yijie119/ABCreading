@@ -458,16 +458,20 @@ export async function gradeSpokenAudioWithGemini(params: {
             },
           },
           {
-            text: `A young child is reading aloud this English sentence: "${targetSentence}".
-Listen gently to their voice, transcribe what they said, and give a warm encouraging pronunciation score (60-100 if they tried speaking the sentence, 0 if silent).
-Return ONLY JSON: {"spokenText": "...", "score": 90, "praiseZh": "一句温暖鼓励的中文点评"}`,
+            text: `You are an honest, encouraging English pronunciation evaluator for a child.
+Target English sentence: "${targetSentence}"
+Instructions:
+1. Transcribe ONLY what you ACTUALLY hear in the audio into "spokenText". Do NOT copy the target sentence if the speaker did not say it! If there is only silence, breathing, or background noise, return spokenText: "" and score: 0.
+2. Score strictly and honestly from 0 to 100 based on word completeness and pronunciation clarity (0 = silence/noise, 10-40 = mostly wrong/non-English/very few words matched, 50-75 = partial or unclear pronunciation, 80-100 = accurate and clear).
+3. Write a concise, honest yet encouraging Chinese comment in "praiseZh" mentioning specific mispronounced or skipped words if any.
+Return ONLY valid JSON: {"spokenText": "...", "score": 0, "praiseZh": "..."}`,
           },
         ],
       },
     ],
     generationConfig: {
       responseMimeType: 'application/json',
-      temperature: 0.2,
+      temperature: 0.1,
     },
   });
 

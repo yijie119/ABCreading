@@ -372,14 +372,15 @@ export function evaluateSpokenSentence(
 
   const missedWords = targetWords.filter((_, idx) => !matchedWordFlags[idx]);
   const hits = matchedWordFlags.filter(Boolean).length;
-  const rawScore = targetWords.length > 0 ? Math.round((hits / targetWords.length) * 100) : 100;
-  const floor = strictMode ? 30 : 58;
-  const score = spokenArr.length > 0 ? Math.max(floor, rawScore) : 0;
+  const score =
+    spokenArr.length > 0 && targetWords.length > 0
+      ? Math.round((hits / targetWords.length) * 100)
+      : 0;
 
-  let praiseZh = '勇敢开口了！点下面橙色词慢速练一练会更棒！';
-  if (score >= 92) praiseZh = '发音超级标准！小小英语播音员！🌟';
-  else if (score >= 78) praiseZh = '读得很流利！点橙色小词再巩固一下就满分啦！✨';
-  else if (score >= 60) praiseZh = '很棒的尝试！点下面的橙色词跟着慢速拆音读一次！💪';
+  let praiseZh = '没有匹配到句中的英文单词哦，点下面的橙色词先慢速听一遍再读！';
+  if (score >= 90) praiseZh = '发音超级准确！小小英语播音员！🌟';
+  else if (score >= 70) praiseZh = '读得很棒！把橙色标出的词再慢速练一下就能拿满分！✨';
+  else if (score >= 40) praiseZh = '勇敢开口了！有些词漏读或没听清，点橙色词拆音慢读再试一次！💪';
 
   return { score, matchedWordFlags, missedWords, praiseZh };
 }

@@ -61,7 +61,17 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [scoresByPage, setScoresByPage] = useState<
-    Record<number, { score: number; flags: boolean[]; missedWords: string[]; praise: string; spoken: string }>
+    Record<
+      number,
+      {
+        graded: boolean;
+        score: number;
+        flags: boolean[];
+        missedWords: string[];
+        praise: string;
+        spoken: string;
+      }
+    >
   >({});
   const [recordingUrls, setRecordingUrls] = useState<Record<number, string>>({});
 
@@ -70,6 +80,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const volumeRafRef = useRef<number | null>(null);
+  const peakVolumeRef = useRef<number>(0);
   const chunksRef = useRef<Blob[]>([]);
 
   const page = book.pages[pageIdx] ?? book.pages[0];
@@ -128,11 +139,12 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         setScoresByPage((prev) => ({
           ...prev,
           [activeIdx]: {
+            graded: true,
             score: res.score,
             flags: res.matchedWordFlags,
             missedWords: res.missedWords,
             praise: res.praiseZh,
-            spoken,
+            spoken: `识别到：“${spoken}”`,
           },
         }));
       },
@@ -166,7 +178,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     setErrorMsg('');
     const activeIdx = pageIdx;
     const activeSentence = page.text;
-    const activeWordCount = words.length;
+    peakVolumeRef.current = 0;
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setErrorMsg('当前浏览器不支持麦克风录音，请使用 iPad/iPhone Safari 打开 HTTPS 网址。');
@@ -195,8 +207,9 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
           analyser.getByteFrequencyData(data);
           let sum = 0;
           for (let i = 0; i < data.length; i++) sum += data[i];
-          const avg = sum / data.length;
-          setVolumeLevel(Math.min(100, Math.round(avg * 2.2)));
+          const level = Math.min(100, Math.round((sum / data.length) * 2.2));
+          if (level > peakVolumeRef.current) peakVolumeRef.current = level;
+          setVolumeLevel(level);
           volumeRafRef.current = requestAnimationFrame(tick);
         };
         tick();
@@ -225,6 +238,12 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
           return;
         }
 
+        // Real silence check: never reward silence!
+        if (peakVolumeRef.current < 8) {
+          setErrorMsg('没有检测到声音哦（可能是静音或离麦克风太远），请大声读一遍再停止！');
+          return;
+        }
+
         const finalMime = recorder.mimeType || mimeType || 'audio/mp4';
         const blob = new Blob(chunksRef.current, { type: finalMime });
         const url = URL.createObjectURL(blob);
@@ -239,44 +258,46 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               audioBlob: blob,
               targetSentence: activeSentence,
             });
-            const matched = evaluateSpokenSentence(
-              activeSentence,
-              graded.spokenText || activeSentence,
-              strictMode
-            );
+            const heard = (graded.spokenText || '').trim();
+            const matched = evaluateSpokenSentence(activeSentence, heard, strictMode);
+            const honestScore = heard ? Math.max(0, Math.min(100, Math.round(graded.score))) : 0;
             setScoresByPage((prev) => ({
               ...prev,
               [activeIdx]: {
-                score: Math.max(graded.score, strictMode ? 45 : 65),
+                graded: true,
+                score: honestScore,
                 flags: matched.matchedWordFlags,
                 missedWords: matched.missedWords,
                 praise: graded.praiseZh || matched.praiseZh,
-                spoken: graded.spokenText || activeSentence,
+                spoken: heard ? `AI 听到：“${heard}”` : 'AI 未听到清晰英文',
               },
             }));
           } catch {
             setScoresByPage((prev) => ({
               ...prev,
               [activeIdx]: {
-                score: 92,
-                flags: Array(activeWordCount).fill(true),
+                graded: false,
+                score: 0,
+                flags: [],
                 missedWords: [],
-                praise: '声音录下来啦！点「回放我的声音」和示范对比一下，读得真棒！🌟',
-                spoken: '已录制你的原声跟读',
+                praise: 'AI 评分网络请求失败，但您的原声录音已保存，请点「回放我的声音」对比示范！',
+                spoken: '离线原声回放模式（本次未打分）',
               },
             }));
           } finally {
             setGradingAudio(false);
           }
         } else {
+          // Honest self-review mode — NO fake 92 score!
           setScoresByPage((prev) => ({
             ...prev,
             [activeIdx]: {
-              score: 92,
-              flags: Array(activeWordCount).fill(true),
+              graded: false,
+              score: 0,
+              flags: [],
               missedWords: [],
-              praise: '大声跟读成功！点「回放我的声音」听听自己有多棒！🌟',
-              spoken: '已录制你的原声跟读（可随时回放对比）',
+              praise: '原声录音已保存！点「回放我的声音」和示范对比自查；如需 AI 真实逐词打分，请在家长中心填入免费 Gemini Key，或在 Safari 切到「实时评分」。',
+              spoken: '纯录音自查模式（未开启 AI 自动打分）',
             },
           }));
         }
@@ -299,13 +320,12 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     }
   };
 
+  const gradedResults = Object.values(scoresByPage).filter((item) => item.graded);
   const completedCount = Object.keys(scoresByPage).length;
   const avgScore =
-    completedCount > 0
-      ? Math.round(
-          Object.values(scoresByPage).reduce((sum, item) => sum + item.score, 0) / completedCount
-        )
-      : 88;
+    gradedResults.length > 0
+      ? Math.round(gradedResults.reduce((sum, item) => sum + item.score, 0) / gradedResults.length)
+      : 0;
 
   const playSelfVoice = () => {
     const url = recordingUrls[pageIdx];
@@ -410,15 +430,15 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         <div className="sentence-box">
           <div className="clickable-sentence">
             {words.map((token, idx) => {
-              const hasResult = Boolean(currentResult);
+              const hasGraded = Boolean(currentResult?.graded);
               const matched = currentResult?.flags[idx];
-              const cls = hasResult ? (matched ? 'matched' : 'missed') : '';
+              const cls = hasGraded ? (matched ? 'matched' : 'missed') : '';
               return (
                 <button
                   key={`${pageIdx}-${idx}`}
                   type="button"
                   className={`word-token ${cls}`}
-                  onClick={() => handleWordTap(token, hasResult && !matched)}
+                  onClick={() => handleWordTap(token, hasGraded && !matched)}
                 >
                   {token}
                 </button>
@@ -578,8 +598,16 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         {currentResult && !listening && !gradingAudio && (
           <div
             style={{
-              background: 'var(--success-soft)',
-              color: 'var(--success-deep)',
+              background: currentResult.graded
+                ? currentResult.score >= 70
+                  ? 'var(--success-soft)'
+                  : '#FFF7ED'
+                : 'var(--bg-soft)',
+              color: currentResult.graded
+                ? currentResult.score >= 70
+                  ? 'var(--success-deep)'
+                  : '#9A3412'
+                : 'var(--ink-primary)',
               padding: '14px 16px',
               borderRadius: 16,
               display: 'flex',
@@ -589,24 +617,36 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               flexWrap: 'wrap',
             }}
           >
-            <div>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.08rem' }}>
+            <div style={{ flex: '1 1 220px' }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.04rem' }}>
                 {currentResult.praise}
               </div>
-              <div style={{ fontSize: '0.84rem', marginTop: 2 }}>
-                {currentResult.spoken} · 得分 <strong>{currentResult.score}</strong> 分
+              <div style={{ fontSize: '0.84rem', marginTop: 4, opacity: 0.9 }}>
+                {currentResult.spoken}
+                {currentResult.graded ? (
+                  <>
+                    {' '}
+                    · 真实得分 <strong>{currentResult.score}</strong> 分
+                  </>
+                ) : null}
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 3 }}>
-              {[1, 2, 3].map((n) => (
-                <Star
-                  key={n}
-                  size={22}
-                  fill={currentResult.score >= n * 30 ? '#F5B01B' : 'transparent'}
-                  color="#D97706"
-                />
-              ))}
-            </div>
+            {currentResult.graded ? (
+              <div style={{ display: 'flex', gap: 3 }}>
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    size={22}
+                    fill={currentResult.score >= n * 30 ? '#F5B01B' : 'transparent'}
+                    color="#D97706"
+                  />
+                ))}
+              </div>
+            ) : (
+              <span className="pill" style={{ background: '#FFFFFF', color: 'var(--ink-secondary)' }}>
+                📼 原声自查
+              </span>
+            )}
           </div>
         )}
 

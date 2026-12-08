@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.6';
+export const APP_VERSION = 'v1.7';
 export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = '彻底修复 iPad 底部导航栏漂浮遮挡 Bug · 绘本与跟读全屏沉浸模式';
+export const APP_RELEASE_HIGHLIGHTS = '彻底移除假 92 分 · 新增静音检测、纯录音自查与真实 AI/实时逐词评分';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version
