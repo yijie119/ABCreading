@@ -1,6 +1,7 @@
 import React from 'react';
 import { BookOpen, Settings, Star } from 'lucide-react';
 import type { ChildProfile } from '../types';
+import { APP_VERSION } from '../data/appVersion';
 
 interface ProfileSwitcherProps {
   profiles: ChildProfile[];
@@ -32,7 +33,22 @@ export const ProfileSwitcher: React.FC<ProfileSwitcherProps> = ({
             <BookOpen size={21} strokeWidth={2.5} />
           </div>
           <div>
-            <div className="brand-title">ABCreading</div>
+            <div className="brand-title">
+              ABCreading{' '}
+              <span
+                style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  background: 'var(--brand-soft)',
+                  color: 'var(--brand-deep)',
+                  padding: '2px 7px',
+                  borderRadius: 999,
+                  verticalAlign: 'middle',
+                }}
+              >
+                {APP_VERSION}
+              </span>
+            </div>
             <div className="brand-sub">RAZ 分级绘本 · 玩中学英语</div>
           </div>
         </div>

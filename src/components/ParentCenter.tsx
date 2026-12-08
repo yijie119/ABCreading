@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Trash2,
   Plus,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   Book,
@@ -22,6 +23,7 @@ import type {
   WritingMode,
 } from '../types';
 import { RAZ_LEVEL_SPECS } from '../data/razLevels';
+import { APP_RELEASE_DATE, APP_RELEASE_HIGHLIGHTS, APP_VERSION, forceRefreshAppVersion } from '../data/appVersion';
 import { testGeminiApiKey } from '../services/gemini';
 import { importRazPdfToBook } from '../services/pdfImporter';
 import { exportFullBackup, importFullBackup } from '../services/db';
@@ -54,7 +56,6 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   onDeleteBook,
   onBackupImported,
 }) => {
-  // Math gate so kids don't accidentally tweak settings or API keys
   const [mathChallenge] = useState(() => {
     const a = 6 + Math.floor(Math.random() * 4);
     const b = 7 + Math.floor(Math.random() * 5);
@@ -63,13 +64,12 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   const [gateInput, setGateInput] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [gateError, setGateError] = useState('');
+  const [updatingApp, setUpdatingApp] = useState(false);
 
   const [tab, setTab] = useState<'kids' | 'ai' | 'pdf' | 'backup'>('kids');
 
-  // Kid editor states
   const [newInterestByKid, setNewInterestByKid] = useState<Record<string, string>>({});
 
-  // Settings form state
   const [apiKeyDraft, setApiKeyDraft] = useState(settings.geminiApiKey);
   const [modelDraft, setModelDraft] = useState(settings.geminiModel);
   const [eyeCareEnabled, setEyeCareEnabled] = useState(settings.eyeCareEnabled);
@@ -78,7 +78,6 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   const [testingKey, setTestingKey] = useState(false);
   const [keyStatusMsg, setKeyStatusMsg] = useState('');
 
-  // PDF import state
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfTitle, setPdfTitle] = useState('');
   const [pdfLevel, setPdfLevel] = useState<RazLevel>('C');
@@ -86,11 +85,15 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   const [pdfProgress, setPdfProgress] = useState('');
   const [importingPdf, setImportingPdf] = useState(false);
 
-  // Backup state
   const [backupMsg, setBackupMsg] = useState('');
 
   const englishVoices = useMemo(() => getEnglishVoices(), []);
   const customBooks = useMemo(() => books.filter((b) => b.source !== 'builtin'), [books]);
+
+  const handleForceUpdate = async () => {
+    setUpdatingApp(true);
+    await forceRefreshAppVersion();
+  };
 
   const handleUnlock = () => {
     const clean = gateInput.trim();
@@ -197,13 +200,45 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-sheet" style={{ maxWidth: 740 }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <h2 style={{ fontSize: '1.35rem', display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShieldCheck size={23} color="var(--brand)" />
             家长中心与设置
           </h2>
           <button className="icon-btn" onClick={onClose} aria-label="关闭家长中心">
             <X size={20} />
+          </button>
+        </div>
+
+        {/* Always-accessible Version & Safe 1-Tap Update Bar */}
+        <div
+          style={{
+            background: 'var(--bg-soft)',
+            borderRadius: 14,
+            padding: '10px 14px',
+            marginBottom: 16,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ fontSize: '0.84rem' }}>
+            <strong style={{ color: 'var(--brand-deep)' }}>当前版本：{APP_VERSION}</strong>
+            <span style={{ color: 'var(--ink-muted)', marginLeft: 6 }}>（{APP_RELEASE_DATE}）</span>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+              {APP_RELEASE_HIGHLIGHTS}
+            </div>
+          </div>
+          <button
+            id="check-app-update-btn"
+            className="btn btn-outline btn-sm"
+            onClick={handleForceUpdate}
+            disabled={updatingApp}
+          >
+            <RefreshCw size={15} />
+            <span>{updatingApp ? '正在拉取最新版...' : '检查并刷新最新版'}</span>
           </button>
         </div>
 
