@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Gamepad2, MessageCircle, Award } from 'lucide-react';
 import type {
   Book,
@@ -33,9 +33,33 @@ import { PlaygroundView } from './components/PlaygroundView';
 import { StickerAlbum } from './components/StickerAlbum';
 import { InteractStep } from './components/BookReader/InteractStep';
 import { AiBookGeneratorModal } from './components/AiBookGeneratorModal';
-import { ParentCenter } from './components/ParentCenter';
 import { EyeCareOverlay } from './components/EyeCareOverlay';
 import { speakEnglish } from './services/speech';
+
+const ParentCenter = lazy(() =>
+  import('./components/ParentCenter').then((m) => ({ default: m.ParentCenter }))
+);
+
+function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function computeNextStreak(lastActiveDate: string, currentStreak: number): { today: string; streakDays: number } {
+  const now = new Date();
+  const today = getLocalDateKey(now);
+  if (lastActiveDate === today) {
+    return { today, streakDays: Math.max(1, currentStreak) };
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (lastActiveDate === getLocalDateKey(yesterday)) {
+    return { today, streakDays: Math.max(1, currentStreak) + 1 };
+  }
+  return { today, streakDays: 1 };
+}
 
 type MainTab = 'books' | 'playground' | 'buddy' | 'stickers';
 
@@ -54,6 +78,7 @@ export function App() {
   const [showAiGenerator, setShowAiGenerator] = useState(false);
   const [showParentCenter, setShowParentCenter] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const unlockingStickerRef = useRef(false);
 
   // Eye-care rest timer state
   const [sessionMinutes, setSessionMinutes] = useState(0);
@@ -161,9 +186,7 @@ export function App() {
   };
 
   const handleEarnStars = async (amount: number, reason: string) => {
-    const today = new Date().toISOString().slice(0, 10);
-    const streakDays =
-      activeProfile.lastActiveDate === today ? activeProfile.streakDays : activeProfile.streakDays + 1;
+    const { today, streakDays } = computeNextStreak(activeProfile.lastActiveDate, activeProfile.streakDays);
     const updated: ChildProfile = {
       ...activeProfile,
       stars: activeProfile.stars + amount,
@@ -174,7 +197,7 @@ export function App() {
     showToast(reason);
   };
 
-  const handleStepComplete = async (step: BookStep, score?: number) => {
+  const handleStepComplete = async (step: BookStep, score?: number, opts?: { silent?: boolean }) => {
     if (!activeBook) return;
     const { progress, newlyCompletedStep } = await recordStepProgress({
       childId: activeProfile.id,
@@ -187,6 +210,9 @@ export function App() {
       const exists = prev.some((p) => p.id === progress.id);
       return exists ? prev.map((p) => (p.id === progress.id ? progress : p)) : [...prev, progress];
     });
+
+    // Repeated completion of the same step within one visit: record best score only, no extra stars
+    if (opts?.silent) return;
 
     if (newlyCompletedStep) {
       const reward = progress.completedSteps.length === 5 ? 5 : 2;
@@ -227,19 +253,25 @@ export function App() {
   };
 
   const handleUnlockSticker = async (sticker: StickerItem) => {
+    if (unlockingStickerRef.current) return;
     if (activeProfile.stars < sticker.costStars) return;
     if (activeProfile.unlockedStickerIds.includes(sticker.id)) return;
-    const updated: ChildProfile = {
-      ...activeProfile,
-      stars: activeProfile.stars - sticker.costStars,
-      unlockedStickerIds: [...activeProfile.unlockedStickerIds, sticker.id],
-    };
-    await updateProfileState(updated);
-    showToast(`🎉 解锁新贴纸：${sticker.emoji} ${sticker.name}！快放到场景里装扮吧！`);
-    speakEnglish(`Yay! You unlocked ${sticker.nameEn}! ${sticker.funFactEn}`, {
-      rate: 0.9,
-      preferredVoiceName: settings.preferredVoiceName,
-    });
+    unlockingStickerRef.current = true;
+    try {
+      const updated: ChildProfile = {
+        ...activeProfile,
+        stars: activeProfile.stars - sticker.costStars,
+        unlockedStickerIds: [...activeProfile.unlockedStickerIds, sticker.id],
+      };
+      await updateProfileState(updated);
+      showToast(`🎉 解锁新贴纸：${sticker.emoji} ${sticker.name}！快放到场景里装扮吧！`);
+      speakEnglish(`Yay! You unlocked ${sticker.nameEn}! ${sticker.funFactEn}`, {
+        rate: 0.9,
+        preferredVoiceName: settings.preferredVoiceName,
+      });
+    } finally {
+      unlockingStickerRef.current = false;
+    }
   };
 
   const handleUpdatePlacedStickers = async (placed: PlacedSticker[]) => {
@@ -254,9 +286,12 @@ export function App() {
     const existing = activeProfile.completedStoryEndings ?? [];
     const isNew = !existing.includes(endingKey);
     const reward = isNew ? 4 : 1;
+    const { today, streakDays } = computeNextStreak(activeProfile.lastActiveDate, activeProfile.streakDays);
     const updated: ChildProfile = {
       ...activeProfile,
       stars: activeProfile.stars + reward,
+      streakDays,
+      lastActiveDate: today,
       completedStoryEndings: isNew ? [...existing, endingKey] : existing,
     };
     await updateProfileState(updated);
@@ -467,19 +502,29 @@ export function App() {
       )}
 
       {showParentCenter && (
-        <ParentCenter
-          profiles={profiles}
-          books={books}
-          progressList={progressList}
-          vocabList={vocabList}
-          settings={settings}
-          onClose={() => setShowParentCenter(false)}
-          onUpdateProfile={updateProfileState}
-          onUpdateSettings={handleUpdateSettings}
-          onAddBook={handleAddBook}
-          onDeleteBook={handleDeleteBook}
-          onBackupImported={reloadAll}
-        />
+        <Suspense
+          fallback={
+            <div className="modal-backdrop">
+              <div className="modal-card" style={{ textAlign: 'center', padding: 32 }}>
+                ⚙️ 正在打开家长中心...
+              </div>
+            </div>
+          }
+        >
+          <ParentCenter
+            profiles={profiles}
+            books={books}
+            progressList={progressList}
+            vocabList={vocabList}
+            settings={settings}
+            onClose={() => setShowParentCenter(false)}
+            onUpdateProfile={updateProfileState}
+            onUpdateSettings={handleUpdateSettings}
+            onAddBook={handleAddBook}
+            onDeleteBook={handleDeleteBook}
+            onBackupImported={reloadAll}
+          />
+        </Suspense>
       )}
 
       {showEyeCare && (

@@ -22,7 +22,7 @@ import {
 } from '../../services/gemini';
 import { encodePcmChunksToWavBlob } from '../../services/audioWav';
 import { playFanfare, playPop, playSparkle } from '../../services/sfx';
-import { speakEnglish, startListeningOnce, stopSpeaking } from '../../services/speech';
+import { pickRecorderMimeType, speakEnglish, startListeningOnce, stopSpeaking } from '../../services/speech';
 
 interface InteractStepProps {
   profile: ChildProfile;
@@ -67,13 +67,16 @@ export const InteractStep: React.FC<InteractStepProps> = ({
   const stopRecogRef = useRef<(() => void) | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Direct PCM WAV capture refs for rock-solid iPad Home-Screen PWA voice chat
+  // Direct PCM WAV capture (+ MediaRecorder backup) for rock-solid iPad Home-Screen PWA voice chat
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const pcmChunksRef = useRef<Float32Array[]>([]);
   const pcmSampleRateRef = useRef<number>(44100);
   const peakPcmRef = useRef<number>(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -88,6 +91,18 @@ export const InteractStep: React.FC<InteractStepProps> = ({
       }
       processorRef.current = null;
     }
+    if (mediaRecorderRef.current) {
+      mediaRecorderRef.current.ondataavailable = null;
+      mediaRecorderRef.current.onstop = null;
+      if (mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      mediaRecorderRef.current = null;
+    }
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
@@ -99,8 +114,22 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     setVolumeLevel(0);
   };
 
+  // Award the interact step at most ONCE per visit (prevents star inflation on every turn / live chunk)
+  const completedRef = useRef(false);
+  const [stepCompleted, setStepCompleted] = useState(false);
+  const liveUserTurnsRef = useRef(0);
+  const markComplete = (withFanfare: boolean) => {
+    if (completedRef.current || !onCompleteStep) return;
+    completedRef.current = true;
+    setStepCompleted(true);
+    if (withFanfare) playFanfare();
+    onCompleteStep();
+  };
+
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopSpeaking();
       stopRecogRef.current?.();
       stopWavRecorder();
@@ -156,10 +185,7 @@ export const InteractStep: React.FC<InteractStepProps> = ({
         preferredVoiceName: settings.preferredVoiceName,
       });
 
-      if (turnCount + 1 >= 2 && onCompleteStep) {
-        playFanfare();
-        onCompleteStep();
-      }
+      if (turnCount + 1 >= 2) markComplete(true);
     } catch {
       const fallback = getOfflineBuddyReply(profile, clean, book, turnCount + 1);
       setMessages((prev) => [
@@ -181,18 +207,42 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     }
   };
 
-  // Start / stop reliable 16kHz PCM WAV voice input when Gemini Key is active
+  // Start / stop reliable 16kHz PCM WAV (+ MediaRecorder backup) voice input when Gemini Key is active
   const handleToggleWavVoiceChat = async () => {
     if (isListening) {
       setIsListening(false);
+      // If MediaRecorder is running, flush its final chunk before tearing down
+      const rec = mediaRecorderRef.current;
+      let fallbackBlob: Blob | null = null;
+      if (rec && rec.state !== 'inactive') {
+        fallbackBlob = await new Promise<Blob | null>((resolve) => {
+          const mime = rec.mimeType || 'audio/mp4';
+          rec.onstop = () => {
+            resolve(mediaChunksRef.current.length > 0 ? new Blob(mediaChunksRef.current, { type: mime }) : null);
+          };
+          try {
+            rec.stop();
+          } catch {
+            resolve(null);
+          }
+        });
+      }
       stopWavRecorder();
 
-      if (pcmChunksRef.current.length === 0 || peakPcmRef.current < 0.015) {
+      const hasPcm = pcmChunksRef.current.length > 0;
+      if (hasPcm && peakPcmRef.current < 0.015) {
         setVoiceError('没有听到声音哦，点一下按钮大声说英语（或中英混说都可以），说完再点停止！');
         return;
       }
 
-      const wavBlob = encodePcmChunksToWavBlob(pcmChunksRef.current, pcmSampleRateRef.current, 16000);
+      const audioBlob = hasPcm
+        ? encodePcmChunksToWavBlob(pcmChunksRef.current, pcmSampleRateRef.current, 16000)
+        : fallbackBlob;
+      if (!audioBlob || audioBlob.size < 64) {
+        setVoiceError('没有录到声音哦，请点一下按钮大声说英语，说完再点停止！');
+        return;
+      }
+
       setIsThinking(true);
       setVoiceError('');
       try {
@@ -202,8 +252,9 @@ export const InteractStep: React.FC<InteractStepProps> = ({
           profile,
           book,
           history: messages,
-          audioBlob: wavBlob,
+          audioBlob,
         });
+        if (!mountedRef.current) return;
 
         const heard = res.heardText || '（语音消息）';
         const userMsg: ChatMessage = {
@@ -228,15 +279,13 @@ export const InteractStep: React.FC<InteractStepProps> = ({
           preferredVoiceName: settings.preferredVoiceName,
         });
 
-        if (turnCount + 1 >= 2 && onCompleteStep) {
-          playFanfare();
-          onCompleteStep();
-        }
+        if (turnCount + 1 >= 2) markComplete(true);
       } catch (err) {
+        if (!mountedRef.current) return;
         const reason = err instanceof Error ? err.message : String(err);
-        setVoiceError(`语音发送失败：${reason.slice(0, 110)}`);
+        setVoiceError(`语音发送失败：${reason.slice(0, 140)}`);
       } finally {
-        setIsThinking(false);
+        if (mountedRef.current) setIsThinking(false);
       }
       return;
     }
@@ -244,11 +293,28 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     stopSpeaking();
     setVoiceError('');
     pcmChunksRef.current = [];
+    mediaChunksRef.current = [];
     peakPcmRef.current = 0;
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setVoiceError('当前浏览器不支持麦克风，请用 iPad Safari 打开。');
       return;
+    }
+
+    // iOS: create + resume the AudioContext synchronously inside the tap gesture (before any await),
+    // otherwise Safari may keep it 'suspended' and capture silent PCM.
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    let earlyCtx: AudioContext | null = null;
+    try {
+      if (AudioCtxCtor) {
+        earlyCtx = new AudioCtxCtor();
+        audioCtxRef.current = earlyCtx;
+        void earlyCtx.resume().catch(() => {});
+      }
+    } catch {
+      earlyCtx = null;
     }
 
     try {
@@ -257,38 +323,51 @@ export const InteractStep: React.FC<InteractStepProps> = ({
       });
       mediaStreamRef.current = stream;
 
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-      pcmSampleRateRef.current = ctx.sampleRate || 44100;
-      await ctx.resume().catch(() => {});
+      if (earlyCtx) {
+        const ctx = earlyCtx;
+        pcmSampleRateRef.current = ctx.sampleRate || 44100;
+        await ctx.resume().catch(() => {});
 
-      const src = ctx.createMediaStreamSource(stream);
-      const processor = ctx.createScriptProcessor(4096, 1, 1);
-      const silentGain = ctx.createGain();
-      silentGain.gain.value = 0;
+        const src = ctx.createMediaStreamSource(stream);
+        const processor = ctx.createScriptProcessor(4096, 1, 1);
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
 
-      processor.onaudioprocess = (ev) => {
-        const input = ev.inputBuffer.getChannelData(0);
-        const copy = new Float32Array(input.length);
-        let maxAbs = 0;
-        for (let i = 0; i < input.length; i++) {
-          const v = input[i];
-          copy[i] = v;
-          const a = Math.abs(v);
-          if (a > maxAbs) maxAbs = a;
+        processor.onaudioprocess = (ev) => {
+          const input = ev.inputBuffer.getChannelData(0);
+          const copy = new Float32Array(input.length);
+          let maxAbs = 0;
+          for (let i = 0; i < input.length; i++) {
+            const v = input[i];
+            copy[i] = v;
+            const a = Math.abs(v);
+            if (a > maxAbs) maxAbs = a;
+          }
+          if (maxAbs > peakPcmRef.current) peakPcmRef.current = maxAbs;
+          setVolumeLevel(Math.min(100, Math.round(maxAbs * 260)));
+          pcmChunksRef.current.push(copy);
+        };
+
+        src.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(ctx.destination);
+        processorRef.current = processor;
+      }
+
+      // Also start MediaRecorder as backup in case ScriptProcessor is unavailable/suspended
+      if (typeof MediaRecorder !== 'undefined') {
+        try {
+          const mime = pickRecorderMimeType();
+          const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+          rec.ondataavailable = (ev) => {
+            if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+          };
+          rec.start();
+          mediaRecorderRef.current = rec;
+        } catch {
+          // PCM WAV capture still works on its own
         }
-        if (maxAbs > peakPcmRef.current) peakPcmRef.current = maxAbs;
-        setVolumeLevel(Math.min(100, Math.round(maxAbs * 260)));
-        pcmChunksRef.current.push(copy);
-      };
-
-      src.connect(processor);
-      processor.connect(silentGain);
-      silentGain.connect(ctx.destination);
-      processorRef.current = processor;
+      }
 
       playPop();
       setIsListening(true);
@@ -358,8 +437,9 @@ export const InteractStep: React.FC<InteractStepProps> = ({
             timestamp: Date.now(),
           },
         ]);
-        if (role === 'user' && onCompleteStep) {
-          onCompleteStep();
+        if (role === 'user') {
+          liveUserTurnsRef.current += 1;
+          if (liveUserTurnsRef.current >= 2) markComplete(true);
         }
       },
     });
@@ -380,7 +460,7 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     if (openExternal) {
       window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
     }
-    onCompleteStep?.();
+    markComplete(false);
   };
 
   const quickChips = book
@@ -507,13 +587,14 @@ export const InteractStep: React.FC<InteractStepProps> = ({
           {onCompleteStep && (
             <button
               className="btn btn-gold btn-sm"
-              onClick={() => {
-                playFanfare();
-                onCompleteStep();
-              }}
+              disabled={turnCount < 1 || stepCompleted}
+              title={turnCount < 1 ? '先和 AI 伙伴聊至少 1 句哦' : undefined}
+              onClick={() => markComplete(true)}
             >
               <Sparkles size={15} />
-              <span>聊完拿星星</span>
+              <span>
+                {stepCompleted ? '已领取本步星星 ✓' : turnCount < 1 ? '先聊 1 句再拿星星' : '聊完拿星星'}
+              </span>
             </button>
           )}
         </div>

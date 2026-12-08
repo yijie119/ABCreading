@@ -1,7 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2, Mic, MicOff, Sparkles, BookMarked, Trash2, Gamepad2 } from 'lucide-react';
 import type { Book, ChildProfile, ParentSettings, SavedVocab, WordEntry } from '../types';
-import { evaluateSpokenSentence, speakEnglish, startListeningOnce } from '../services/speech';
+import {
+  evaluateSpokenSentence,
+  pickRecorderMimeType,
+  speakEnglish,
+  startListeningOnce,
+  stopSpeaking,
+} from '../services/speech';
+import { encodePcmChunksToWavBlob } from '../services/audioWav';
+import { gradeSpokenAudioWithGemini } from '../services/gemini';
+import { playCorrect, playFanfare, playGentleRetry, playPop } from '../services/sfx';
 
 interface PlaygroundViewProps {
   profile: ChildProfile;
@@ -21,6 +30,7 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
   onRemoveVocab,
 }) => {
   const [tab, setTab] = useState<'voice' | 'bubbles' | 'vocab'>('voice');
+  const hasApiKey = Boolean(settings.geminiApiKey.trim());
 
   // Pool of words from the child's saved vocab + level-appropriate books
   const wordPool = useMemo<WordEntry[]>(() => {
@@ -51,36 +61,259 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
   const [powerIdx, setPowerIdx] = useState(0);
   const [powerLevel, setPowerLevel] = useState(0); // 0 to 5
   const [listening, setListening] = useState(false);
+  const [gradingVoice, setGradingVoice] = useState(false);
   const [voiceFeedback, setVoiceFeedback] = useState('');
   const currentWord = wordPool[powerIdx % Math.max(1, wordPool.length)];
 
-  const handleVoiceChallenge = () => {
-    if (!currentWord) return;
-    if (listening) return;
+  const stopRecogRef = useRef<(() => void) | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const pcmSampleRateRef = useRef<number>(44100);
+  const peakPcmRef = useRef<number>(0);
+  const mountedRef = useRef(true);
+
+  const stopVoiceCapture = () => {
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
+    if (mediaRecorderRef.current) {
+      mediaRecorderRef.current.ondataavailable = null;
+      mediaRecorderRef.current.onstop = null;
+      if (mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      mediaRecorderRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopSpeaking();
+      stopRecogRef.current?.();
+      stopVoiceCapture();
+    };
+  }, []);
+
+  const applySpokenWordResult = (word: WordEntry, spoken: string, score: number) => {
+    if (score >= 60 && spoken.trim()) {
+      const nextPower = powerLevel + 1;
+      setPowerLevel(nextPower);
+      setVoiceFeedback(`能量 +1！你读出了 “${spoken}”！🌟`);
+      speakEnglish(`Awesome! ${word.word}!`, {
+        rate: 0.9,
+        preferredVoiceName: settings.preferredVoiceName,
+      });
+      setPowerIdx((i) => i + 1);
+      if (nextPower >= 5) {
+        playFanfare();
+        onEarnStars(
+          3,
+          profile.theme === 'michael' ? '火箭能量满格发射！+3 颗星 🚀' : '魔法蛋糕烘焙成功！+3 颗星 🍰'
+        );
+        setPowerLevel(0);
+      } else {
+        playCorrect();
+      }
+    } else {
+      playGentleRetry();
+      setVoiceFeedback(
+        spoken.trim()
+          ? `听到 “${spoken}”，再听一遍示范大声读一次 “${word.word}” 吧！`
+          : `没有听清楚哦，大声读出 “${word.word}” 再试试！`
+      );
+    }
+  };
+
+  const handleVoiceChallenge = async () => {
+    if (!currentWord || gradingVoice) return;
+
+    // Reliable Gemini WAV voice path (works 100% on iPad Safari & Home-Screen PWA!)
+    if (hasApiKey) {
+      if (listening) {
+        setListening(false);
+        const rec = mediaRecorderRef.current;
+        let fallbackBlob: Blob | null = null;
+        if (rec && rec.state !== 'inactive') {
+          fallbackBlob = await new Promise<Blob | null>((resolve) => {
+            const mime = rec.mimeType || 'audio/mp4';
+            rec.onstop = () => {
+              resolve(mediaChunksRef.current.length > 0 ? new Blob(mediaChunksRef.current, { type: mime }) : null);
+            };
+            try {
+              rec.stop();
+            } catch {
+              resolve(null);
+            }
+          });
+        }
+        stopVoiceCapture();
+
+        const hasPcm = pcmChunksRef.current.length > 0;
+        if (hasPcm && peakPcmRef.current < 0.015) {
+          playGentleRetry();
+          setVoiceFeedback('没有听到声音哦，点一下按钮大声读出单词，读完再点停止！');
+          return;
+        }
+        const audioBlob = hasPcm
+          ? encodePcmChunksToWavBlob(pcmChunksRef.current, pcmSampleRateRef.current, 16000)
+          : fallbackBlob;
+        if (!audioBlob || audioBlob.size < 64) {
+          setVoiceFeedback('录音太短啦，读完单词再点停止哦！');
+          return;
+        }
+
+        const targetWord = currentWord;
+        setGradingVoice(true);
+        setVoiceFeedback('🤖 AI 老师正在听你的发音...');
+        try {
+          const graded = await gradeSpokenAudioWithGemini({
+            apiKey: settings.geminiApiKey,
+            model: settings.geminiModel,
+            audioBlob,
+            targetSentence: targetWord.word,
+          });
+          if (!mountedRef.current) return;
+          const heard = (graded.spokenText || '').trim();
+          const score = heard ? Math.max(0, Math.min(100, Math.round(graded.score))) : 0;
+          applySpokenWordResult(targetWord, heard, score);
+        } catch (err) {
+          if (!mountedRef.current) return;
+          const reason = err instanceof Error ? err.message : String(err);
+          setVoiceFeedback(`AI 听音失败：${reason.slice(0, 120)}`);
+        } finally {
+          if (mountedRef.current) setGradingVoice(false);
+        }
+        return;
+      }
+
+      stopSpeaking();
+      setVoiceFeedback('');
+      pcmChunksRef.current = [];
+      mediaChunksRef.current = [];
+      peakPcmRef.current = 0;
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setVoiceFeedback('当前浏览器不支持麦克风，请用 iPad Safari 打开。');
+        return;
+      }
+
+      const AudioCtxCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      let earlyCtx: AudioContext | null = null;
+      try {
+        if (AudioCtxCtor) {
+          earlyCtx = new AudioCtxCtor();
+          audioCtxRef.current = earlyCtx;
+          void earlyCtx.resume().catch(() => {});
+        }
+      } catch {
+        earlyCtx = null;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        mediaStreamRef.current = stream;
+
+        if (earlyCtx) {
+          pcmSampleRateRef.current = earlyCtx.sampleRate || 44100;
+          await earlyCtx.resume().catch(() => {});
+          const src = earlyCtx.createMediaStreamSource(stream);
+          const processor = earlyCtx.createScriptProcessor(4096, 1, 1);
+          const silentGain = earlyCtx.createGain();
+          silentGain.gain.value = 0;
+          processor.onaudioprocess = (ev) => {
+            const input = ev.inputBuffer.getChannelData(0);
+            const copy = new Float32Array(input.length);
+            let maxAbs = 0;
+            for (let i = 0; i < input.length; i++) {
+              const v = input[i];
+              copy[i] = v;
+              const a = Math.abs(v);
+              if (a > maxAbs) maxAbs = a;
+            }
+            if (maxAbs > peakPcmRef.current) peakPcmRef.current = maxAbs;
+            pcmChunksRef.current.push(copy);
+          };
+          src.connect(processor);
+          processor.connect(silentGain);
+          silentGain.connect(earlyCtx.destination);
+          processorRef.current = processor;
+        }
+
+        if (typeof MediaRecorder !== 'undefined') {
+          try {
+            const mime = pickRecorderMimeType();
+            const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+            rec.ondataavailable = (ev) => {
+              if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+            };
+            rec.start();
+            mediaRecorderRef.current = rec;
+          } catch {
+            // PCM WAV is enough
+          }
+        }
+
+        playPop();
+        setListening(true);
+        setVoiceFeedback(`🎙️ 正在录音！大声读出 “${currentWord.word}”，读完点按钮停止！`);
+      } catch {
+        stopVoiceCapture();
+        setListening(false);
+        setVoiceFeedback('请在弹窗里点“允许”使用麦克风哦！');
+      }
+      return;
+    }
+
+    // Fallback: browser Web Speech recognition (when no API Key)
+    if (listening) {
+      stopRecogRef.current?.();
+      setListening(false);
+      return;
+    }
+    stopSpeaking();
+    playPop();
     setListening(true);
     setVoiceFeedback('正在听你大声说出来...');
-    startListeningOnce({
+    const targetWord = currentWord;
+    stopRecogRef.current = startListeningOnce({
       onFinal: (spoken) => {
-        const res = evaluateSpokenSentence(currentWord.word, spoken);
-        if (res.score >= 60) {
-          const nextPower = powerLevel + 1;
-          setPowerLevel(nextPower);
-          setVoiceFeedback(`能量 +1！你读出了 “${spoken}”！🌟`);
-          speakEnglish(`Awesome! ${currentWord.word}!`, {
-            rate: 0.9,
-            preferredVoiceName: settings.preferredVoiceName,
-          });
-          setPowerIdx((i) => i + 1);
-          if (nextPower >= 5) {
-            onEarnStars(3, profile.theme === 'michael' ? '火箭能量满格发射！+3 颗星 🚀' : '魔法蛋糕烘焙成功！+3 颗星 🍰');
-            setPowerLevel(0);
-          }
-        } else {
-          setVoiceFeedback(`听到 “${spoken}”，再听一遍示范大声读一次吧！`);
-        }
+        if (!mountedRef.current) return;
+        const res = evaluateSpokenSentence(targetWord.word, spoken);
+        applySpokenWordResult(targetWord, spoken, res.score);
       },
-      onError: (msg) => setVoiceFeedback(msg),
-      onEnd: () => setListening(false),
+      onError: (msg) => {
+        if (mountedRef.current) setVoiceFeedback(msg);
+      },
+      onEnd: () => {
+        if (mountedRef.current) setListening(false);
+      },
     });
   };
 
@@ -94,26 +327,34 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
   const blitzTarget = blitzSet[blitzIdx % Math.max(1, blitzSet.length)];
 
   const handleBlitzPop = (w: string) => {
-    if (!blitzTarget) return;
+    if (!blitzTarget || blitzFlash?.ok) return;
     if (w === blitzTarget.word) {
       const nextStreak = blitzStreak + 1;
       setBlitzStreak(nextStreak);
       setBlitzFlash({ word: w, ok: true });
       speakEnglish(w, { rate: 0.9, preferredVoiceName: settings.preferredVoiceName });
       if (nextStreak % 5 === 0) {
+        playFanfare();
         onEarnStars(2, '泡泡大作战 5 连胜！+2 颗星 🫧');
+      } else {
+        playPop();
+        playCorrect();
       }
       window.setTimeout(() => {
+        if (!mountedRef.current) return;
         setBlitzFlash(null);
         const nextIdx = (blitzIdx + 1) % blitzSet.length;
         setBlitzIdx(nextIdx);
         speakEnglish(blitzSet[nextIdx].word, { rate: 0.84, preferredVoiceName: settings.preferredVoiceName });
       }, 650);
     } else {
+      playGentleRetry();
       setBlitzStreak(0);
       setBlitzFlash({ word: w, ok: false });
       speakEnglish(blitzTarget.word, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
-      window.setTimeout(() => setBlitzFlash(null), 450);
+      window.setTimeout(() => {
+        if (mountedRef.current) setBlitzFlash(null);
+      }, 450);
     }
   };
 
@@ -204,9 +445,18 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
             <button
               className={`btn ${listening ? 'btn-accent' : 'btn-primary'}`}
               onClick={handleVoiceChallenge}
+              disabled={gradingVoice}
             >
               {listening ? <MicOff size={20} /> : <Mic size={20} />}
-              <span>{listening ? '正在听...' : '大声读出来充能！'}</span>
+              <span>
+                {gradingVoice
+                  ? 'AI 听音判断中...'
+                  : listening
+                    ? hasApiKey
+                      ? '读完啦，点我充能！'
+                      : '正在听...'
+                    : '大声读出来充能！'}
+              </span>
             </button>
             <button
               className="btn btn-outline btn-sm"

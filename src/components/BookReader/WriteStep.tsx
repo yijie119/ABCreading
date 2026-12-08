@@ -12,13 +12,13 @@ import {
 import type { Book, ChildProfile, ParentSettings } from '../../types';
 import { speakEnglish } from '../../services/speech';
 import { evaluateWritingWithGemini } from '../../services/gemini';
-import { playCorrect, playFanfare, playGentleRetry, playPop } from '../../services/sfx';
+import { playCorrect, playGentleRetry, playPop } from '../../services/sfx';
 
 interface WriteStepProps {
   book: Book;
   profile: ChildProfile;
   settings: ParentSettings;
-  onCompleteStep: (score: number) => void;
+  onCompleteStep: (score?: number) => void;
 }
 
 const PEN_COLORS = ['#DE4C86', '#1D6FE2', '#F06423', '#1FA876', '#7C5CA8'];
@@ -111,8 +111,8 @@ export const WriteStep: React.FC<WriteStepProps> = ({
       playCorrect();
       setTraceIdx((i) => i + 1);
     } else {
-      playFanfare();
-      onCompleteStep(95);
+      // Tracing can't be auto-graded honestly -> complete without a fake score
+      onCompleteStep();
     }
   };
 
@@ -161,6 +161,7 @@ export const WriteStep: React.FC<WriteStepProps> = ({
   const [dictHint, setDictHint] = useState(false);
   const [dictFeedback, setDictFeedback] = useState<'idle' | 'right' | 'wrong'>('idle');
   const [dictSolved, setDictSolved] = useState(0);
+  const dictMissedRef = useRef<Set<number>>(new Set());
   const currentDictWord = vocabList[dictIdx] ?? vocabList[0];
 
   const checkDictation = () => {
@@ -168,13 +169,15 @@ export const WriteStep: React.FC<WriteStepProps> = ({
     if (clean === currentDictWord.word.toLowerCase()) {
       playCorrect();
       setDictFeedback('right');
-      setDictSolved((s) => s + 1);
+      // Honest credit: first try without hint = 1, otherwise 0.5
+      setDictSolved((s) => s + (dictMissedRef.current.has(dictIdx) || dictHint ? 0.5 : 1));
       speakEnglish(`Awesome! ${currentDictWord.word}`, {
         rate: 0.9,
         preferredVoiceName: settings.preferredVoiceName,
       });
     } else {
       playGentleRetry();
+      dictMissedRef.current.add(dictIdx);
       setDictFeedback('wrong');
     }
   };
@@ -187,8 +190,8 @@ export const WriteStep: React.FC<WriteStepProps> = ({
       playPop();
       setDictIdx((i) => i + 1);
     } else {
-      playFanfare();
-      const score = Math.min(100, Math.max(80, Math.round(((dictSolved + 1) / vocabList.length) * 100)));
+      // dictSolved was already incremented when the last word was checked correct (no +1, no floor)
+      const score = Math.min(100, Math.round((dictSolved / Math.max(1, vocabList.length)) * 100));
       onCompleteStep(score);
     }
   };
@@ -257,7 +260,8 @@ export const WriteStep: React.FC<WriteStepProps> = ({
     const hits = sentencePrompt.hintWords.filter((hw) =>
       norm(text).includes(hw.toLowerCase())
     ).length;
-    const score = isExact ? 100 : Math.min(95, Math.max(70, Math.round((hits / Math.max(1, sentencePrompt.hintWords.length)) * 90)));
+    // Honest local estimate: exact = 100, otherwise proportional to key words used (max 90, no floor)
+    const score = isExact ? 100 : Math.min(90, Math.round((hits / Math.max(1, sentencePrompt.hintWords.length)) * 90));
 
     setAiReview({
       score,

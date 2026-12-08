@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Headphones, Mic, PenTool, Gamepad2, MessageCircle, Trophy, Volume2, VolumeX } from 'lucide-react';
 import type {
   Book,
@@ -24,7 +24,7 @@ interface BookStudioProps {
   savedWordSet: Set<string>;
   onBack: () => void;
   onSaveVocab: (entry: WordEntry, bookId: string) => void;
-  onStepComplete: (step: BookStep, score?: number) => void;
+  onStepComplete: (step: BookStep, score?: number, opts?: { silent?: boolean }) => void;
 }
 
 const STEPS: { key: BookStep; label: string; icon: React.ReactNode }[] = [
@@ -65,12 +65,30 @@ export const BookStudio: React.FC<BookStudioProps> = ({
     if (!next) playPop();
   };
 
+  // Each step awards stars at most once per visit to this book (prevents repeated-callback star farming).
+  const sessionDoneRef = useRef<Set<BookStep>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  const recordCompletion = (step: BookStep, score?: number): boolean => {
+    const repeatInSession = sessionDoneRef.current.has(step);
+    sessionDoneRef.current.add(step);
+    onStepComplete(step, score, { silent: repeatInSession });
+    return !repeatInSession;
+  };
+
   const handleCompleteAndAdvance = (step: BookStep, score?: number) => {
-    onStepComplete(step, score);
-    playFanfare();
-    const label = STEPS.find((s) => s.key === step)?.label ?? '';
-    setToastMsg(`🎉 太棒了 ${profile.name}！完成「${label}」，获得星星奖励 ⭐`);
-    window.setTimeout(() => setToastMsg(''), 3200);
+    const firstThisVisit = recordCompletion(step, score);
+    if (firstThisVisit) {
+      playFanfare();
+      const label = STEPS.find((s) => s.key === step)?.label ?? '';
+      const scoreText = typeof score === 'number' && score > 0 ? `（得分 ${score}）` : '';
+      setToastMsg(`🎉 太棒了 ${profile.name}！完成「${label}」${scoreText} ⭐`);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToastMsg(''), 3200);
+    }
 
     const idx = STEPS.findIndex((s) => s.key === step);
     if (idx >= 0 && idx < STEPS.length - 1) {
@@ -234,7 +252,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
           settings={settings}
           book={book}
           suggestedRate={suggestedRate}
-          onCompleteStep={() => onStepComplete('interact')}
+          onCompleteStep={() => recordCompletion('interact')}
         />
       )}
     </div>

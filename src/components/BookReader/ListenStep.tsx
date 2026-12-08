@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -49,6 +49,14 @@ export const ListenStep: React.FC<ListenStepProps> = ({
   const [showZh, setShowZh] = useState(true);
   const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [completedTriggered, setCompletedTriggered] = useState(false);
+  const autoPlayTimerRef = useRef<number | null>(null);
+
+  const clearAutoPlayTimer = () => {
+    if (autoPlayTimerRef.current !== null) {
+      window.clearTimeout(autoPlayTimerRef.current);
+      autoPlayTimerRef.current = null;
+    }
+  };
 
   const page = book.pages[pageIdx] ?? book.pages[0];
   const words = page.text.split(/\s+/).filter(Boolean);
@@ -62,11 +70,13 @@ export const ListenStep: React.FC<ListenStepProps> = ({
 
   useEffect(() => {
     return () => {
+      clearAutoPlayTimer();
       stopSpeaking();
     };
   }, []);
 
   const readCurrentPage = (continueAuto = false, overrideRate?: number) => {
+    clearAutoPlayTimer();
     setIsPlaying(true);
     setSelectedWord(null);
     speakEnglish(page.text, {
@@ -76,17 +86,18 @@ export const ListenStep: React.FC<ListenStepProps> = ({
       onEnd: () => {
         setIsPlaying(false);
         setActiveWordIdx(-1);
-        if (pageIdx === book.pages.length - 1 && !completedTriggered) {
-          setCompletedTriggered(true);
-          onCompleteStep();
-        }
         if (continueAuto) {
           if (pageIdx < book.pages.length - 1) {
-            window.setTimeout(() => {
+            autoPlayTimerRef.current = window.setTimeout(() => {
+              autoPlayTimerRef.current = null;
               setPageIdx((prev) => prev + 1);
             }, 650);
           } else {
             setAutoPlayBook(false);
+            if (!completedTriggered) {
+              setCompletedTriggered(true);
+              onCompleteStep();
+            }
           }
         }
       },
@@ -114,6 +125,7 @@ export const ListenStep: React.FC<ListenStepProps> = ({
 
   const handleToggleAutoPlay = () => {
     if (autoPlayBook || isPlaying) {
+      clearAutoPlayTimer();
       stopSpeaking();
       setAutoPlayBook(false);
       setIsPlaying(false);
@@ -126,6 +138,7 @@ export const ListenStep: React.FC<ListenStepProps> = ({
   const handleWordClick = async (rawWord: string) => {
     const clean = rawWord.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '').toLowerCase();
     if (!clean) return;
+    clearAutoPlayTimer();
     stopSpeaking();
     setAutoPlayBook(false);
     setIsPlaying(false);
@@ -174,6 +187,7 @@ export const ListenStep: React.FC<ListenStepProps> = ({
   };
 
   const goPage = (delta: number) => {
+    clearAutoPlayTimer();
     stopSpeaking();
     setAutoPlayBook(false);
     setIsPlaying(false);
@@ -181,10 +195,6 @@ export const ListenStep: React.FC<ListenStepProps> = ({
     setSelectedWord(null);
     const next = Math.max(0, Math.min(book.pages.length - 1, pageIdx + delta));
     setPageIdx(next);
-    if (next === book.pages.length - 1 && !completedTriggered) {
-      setCompletedTriggered(true);
-      onCompleteStep();
-    }
   };
 
   const isSelectedSaved = selectedWord ? savedWordSet.has(selectedWord.word.toLowerCase()) : false;

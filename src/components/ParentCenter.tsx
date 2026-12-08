@@ -25,7 +25,6 @@ import type {
 import { RAZ_LEVEL_SPECS } from '../data/razLevels';
 import { APP_RELEASE_DATE, APP_RELEASE_HIGHLIGHTS, APP_VERSION, forceRefreshAppVersion } from '../data/appVersion';
 import { testGeminiApiKey } from '../services/gemini';
-import { importRazPdfToBook } from '../services/pdfImporter';
 import { exportFullBackup, importFullBackup } from '../services/db';
 import { getEnglishVoices } from '../services/speech';
 
@@ -125,17 +124,18 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
     setTestingKey(true);
     setKeyStatusMsg('正在测试连接 Google AI...');
     try {
-      const ok = await testGeminiApiKey(apiKeyDraft.trim(), modelDraft);
+      const { ok, modelUsed } = await testGeminiApiKey(apiKeyDraft.trim(), modelDraft);
       if (ok) {
         onUpdateSettings({
           ...settings,
           geminiApiKey: apiKeyDraft.trim(),
-          geminiModel: modelDraft,
+          geminiModel: modelUsed,
           eyeCareEnabled,
           eyeCareMinutes,
           preferredVoiceName: preferredVoice,
         });
-        setKeyStatusMsg('🎉 连接成功！已自动保存 Key，现在可以使用内置 AI 语音对话和绘本生成啦！');
+        setModelDraft(modelUsed);
+        setKeyStatusMsg(`🎉 连接成功（已自动匹配可用模型：${modelUsed}）！已保存 Key，可以使用 AI 跟读评分、语音对话和绘本生成啦！`);
       } else {
         setKeyStatusMsg('连接有响应但未通过校验，请确认模型名称或 Key 权限。');
       }
@@ -149,8 +149,9 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   const handleImportPdf = async () => {
     if (!pdfFile) return;
     setImportingPdf(true);
-    setPdfProgress('准备解析 PDF...');
+    setPdfProgress('正在按需加载 PDF 解析引擎...');
     try {
+      const { importRazPdfToBook } = await import('../services/pdfImporter');
       const book = await importRazPdfToBook({
         file: pdfFile,
         title: pdfTitle.trim() || pdfFile.name.replace(/\.pdf$/i, ''),

@@ -35,7 +35,7 @@ interface SpeakStepProps {
   suggestedRate: number;
   savedWordSet: Set<string>;
   onSaveVocab: (entry: WordEntry) => void;
-  onCompleteStep: (avgScore: number) => void;
+  onCompleteStep: (avgScore?: number) => void;
 }
 
 type SpeakMode = 'recognition' | 'recorder';
@@ -89,12 +89,28 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   const peakVolumeRef = useRef<number>(0);
   const peakPcmRef = useRef<number>(0);
   const chunksRef = useRef<Blob[]>([]);
+  const allUrlsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  const gradeReqIdRef = useRef(0);
+
+  // Free recorded audio blobs when leaving the speak step (prevents memory growth on iPad)
+  useEffect(() => {
+    mountedRef.current = true;
+    const urls = allUrlsRef.current;
+    return () => {
+      mountedRef.current = false;
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.clear();
+    };
+  }, []);
 
   const page = book.pages[pageIdx] ?? book.pages[0];
   const words = page.text.split(/\s+/).filter(Boolean);
   const currentResult = scoresByPage[pageIdx];
 
   const cleanupMedia = () => {
+    // Invalidate any in-flight grading request or abandoned recorder stop callback
+    gradeReqIdRef.current += 1;
     if (volumeRafRef.current !== null) {
       cancelAnimationFrame(volumeRafRef.current);
       volumeRafRef.current = null;
@@ -108,11 +124,16 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       }
       processorRef.current = null;
     }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {
-        // ignore
+    if (mediaRecorderRef.current) {
+      // Detach handlers BEFORE stopping so page-switch / unmount never triggers AI grading
+      mediaRecorderRef.current.ondataavailable = null;
+      mediaRecorderRef.current.onstop = null;
+      if (mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
       }
     }
     mediaRecorderRef.current = null;
@@ -210,6 +231,22 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       return;
     }
 
+    // iOS: create + resume the AudioContext synchronously inside the tap gesture (before any await),
+    // otherwise Safari may keep it 'suspended' and capture silent PCM.
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    let earlyCtx: AudioContext | null = null;
+    try {
+      if (AudioCtxCtor) {
+        earlyCtx = new AudioCtxCtor();
+        audioCtxRef.current = earlyCtx;
+        void earlyCtx.resume().catch(() => {});
+      }
+    } catch {
+      earlyCtx = null;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -217,12 +254,8 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       mediaStreamRef.current = stream;
       chunksRef.current = [];
 
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        audioCtxRef.current = ctx;
+      if (earlyCtx) {
+        const ctx = earlyCtx;
         pcmSampleRateRef.current = ctx.sampleRate || 44100;
         await ctx.resume().catch(() => {});
 
@@ -313,9 +346,15 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         const playbackBlob = mediaBlob ?? wavBlob!;
         const aiAudioBlob = wavBlob ?? mediaBlob!;
         const url = URL.createObjectURL(playbackBlob);
-        setRecordingUrls((prev) => ({ ...prev, [activeIdx]: url }));
+        setRecordingUrls((prev) => {
+          const oldUrl = prev[activeIdx];
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+          return { ...prev, [activeIdx]: url };
+        });
+        allUrlsRef.current.add(url);
 
         if (settings.geminiApiKey.trim()) {
+          const reqId = ++gradeReqIdRef.current;
           setGradingAudio(true);
           try {
             const graded = await gradeSpokenAudioWithGemini({
@@ -324,6 +363,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               audioBlob: aiAudioBlob,
               targetSentence: activeSentence,
             });
+            if (!mountedRef.current || gradeReqIdRef.current !== reqId) return;
             const heard = (graded.spokenText || '').trim();
             const matched = evaluateSpokenSentence(activeSentence, heard, strictMode);
             const honestScore = heard ? Math.max(0, Math.min(100, Math.round(graded.score))) : 0;
@@ -342,6 +382,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               },
             }));
           } catch (err) {
+            if (!mountedRef.current || gradeReqIdRef.current !== reqId) return;
             const reason = err instanceof Error ? err.message : String(err);
             setScoresByPage((prev) => ({
               ...prev,
@@ -355,7 +396,9 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               },
             }));
           } finally {
-            setGradingAudio(false);
+            if (mountedRef.current && gradeReqIdRef.current === reqId) {
+              setGradingAudio(false);
+            }
           }
         } else {
           // Honest self-review mode — NO fake 92 score!
@@ -791,9 +834,14 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               <ChevronRight size={19} />
             </button>
           ) : (
-            <button className="btn btn-success" onClick={() => onCompleteStep(avgScore)}>
+            <button
+              className="btn btn-success"
+              disabled={completedCount === 0 || listening || gradingAudio}
+              title={completedCount === 0 ? '先大声跟读至少 1 句再拿星星哦' : undefined}
+              onClick={() => onCompleteStep(gradedResults.length > 0 ? avgScore : undefined)}
+            >
               <Star size={19} fill="#fff" />
-              <span>完成跟读！拿星星</span>
+              <span>{completedCount === 0 ? '先读 1 句再拿星星' : '完成跟读！拿星星'}</span>
             </button>
           )}
         </div>

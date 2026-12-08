@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Volume2, Sparkles, Gamepad2, HelpCircle, CheckCircle2, Puzzle } from 'lucide-react';
 import type { Book, ParentSettings } from '../../types';
 import { speakEnglish } from '../../services/speech';
@@ -24,6 +24,7 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
   const [bubbleRound, setBubbleRound] = useState(0);
   const [bubbleState, setBubbleState] = useState<{ word: string; status: 'correct' | 'wrong' } | null>(null);
   const [bubbleScore, setBubbleScore] = useState(0);
+  const bubbleMissedRef = useRef<Set<string>>(new Set());
 
   const targetBubble = bubbleVocab[bubbleRound % Math.max(1, bubbleVocab.length)];
 
@@ -33,7 +34,8 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
       playPop();
       playCorrect();
       setBubbleState({ word, status: 'correct' });
-      setBubbleScore((s) => s + 1);
+      // Honest scoring: only first-try pops count as correct
+      if (!bubbleMissedRef.current.has(word)) setBubbleScore((s) => s + 1);
       speakEnglish(`Yay! ${word}!`, { rate: 0.9, preferredVoiceName: settings.preferredVoiceName });
       window.setTimeout(() => {
         setBubbleState(null);
@@ -51,6 +53,7 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
       }, 850);
     } else {
       playGentleRetry();
+      bubbleMissedRef.current.add(targetBubble.word);
       setBubbleState({ word, status: 'wrong' });
       speakEnglish(targetBubble.word, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
       window.setTimeout(() => setBubbleState(null), 500);
@@ -115,12 +118,11 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
       setQuizIdx((i) => i + 1);
       setPickedOption(null);
     } else {
-      playFanfare();
-      const pct = Math.max(
-        75,
-        Math.round(((quizCorrectCount + bubbleScore) / Math.max(1, book.quiz.length + bubbleVocab.length)) * 100)
+      // Honest score (no artificial floor): first-try bubble pops + correct quiz answers
+      const pct = Math.round(
+        ((quizCorrectCount + bubbleScore) / Math.max(1, book.quiz.length + bubbleVocab.length)) * 100
       );
-      onCompleteStep(Math.min(100, pct));
+      onCompleteStep(Math.max(0, Math.min(100, pct)));
     }
   };
 

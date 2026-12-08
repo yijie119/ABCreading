@@ -212,31 +212,46 @@ export async function exportFullBackup(): Promise<string> {
 }
 
 export async function importFullBackup(jsonStr: string): Promise<void> {
-  const payload = JSON.parse(jsonStr) as BackupPayload;
-  if (!payload || !Array.isArray(payload.profiles)) {
-    throw new Error('备份文件格式不正确');
+  let payload: BackupPayload;
+  try {
+    payload = JSON.parse(jsonStr) as BackupPayload;
+  } catch {
+    throw new Error('备份文件不是有效的 JSON 格式');
+  }
+  if (!payload || !Array.isArray(payload.profiles) || payload.profiles.length === 0) {
+    throw new Error('备份文件缺少孩子档案，无法恢复');
   }
   const db = await getDb();
   for (const p of payload.profiles) {
-    await db.put('profiles', p);
+    if (p && typeof p.id === 'string' && typeof p.name === 'string') {
+      await db.put('profiles', p);
+    }
   }
   if (Array.isArray(payload.customBooks)) {
     for (const b of payload.customBooks) {
-      await db.put('customBooks', b);
+      if (b && typeof b.id === 'string' && Array.isArray(b.pages)) {
+        await db.put('customBooks', b);
+      }
     }
   }
   if (Array.isArray(payload.progress)) {
     for (const pr of payload.progress) {
-      await db.put('progress', pr);
+      if (pr && typeof pr.id === 'string') {
+        await db.put('progress', pr);
+      }
     }
   }
   if (Array.isArray(payload.vocab)) {
     for (const v of payload.vocab) {
-      await db.put('vocab', v);
+      if (v && typeof v.id === 'string' && typeof v.word === 'string') {
+        await db.put('vocab', v);
+      }
     }
   }
-  if (payload.settings) {
+  if (payload.settings && typeof payload.settings === 'object') {
     const current = loadSettings();
-    saveSettings({ ...current, ...payload.settings });
+    // Never overwrite local API key with empty/missing value from backup
+    const { geminiApiKey: _ignoreKey, ...safeIncoming } = payload.settings as Partial<ParentSettings>;
+    saveSettings({ ...current, ...safeIncoming });
   }
 }

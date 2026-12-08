@@ -122,6 +122,24 @@ export function getOfflineBuddyReply(
 // 3. Google AI Studio REST API Helpers
 // =========================================================================
 
+// Remember the model ID that last worked so later calls skip known-404 models (faster on iPad).
+let lastWorkingModel: string | null = null;
+const GEMINI_TIMEOUT_MS = 45000;
+
+function friendlyGeminiError(status: number, errText: string): string {
+  const lower = errText.toLowerCase();
+  if (status === 400 && (lower.includes('api_key_invalid') || lower.includes('api key not valid'))) {
+    return 'API Key 无效：请到 家长中心 重新粘贴 Google AI Studio 的 Key（不要带空格）。';
+  }
+  if (status === 403) {
+    return `API Key 没有权限 (403)：请确认 Key 来自 Google AI Studio 且已启用 Gemini API。${errText.slice(0, 120)}`;
+  }
+  if (status === 429) {
+    return '请求太频繁或今日免费额度已用完 (429)，请稍等 1 分钟再试。';
+  }
+  return `Gemini API 请求失败 (${status}): ${errText.slice(0, 180)}`;
+}
+
 async function callGeminiJson(
   apiKey: string,
   model: string,
@@ -129,9 +147,14 @@ async function callGeminiJson(
 ): Promise<string> {
   const candidates = Array.from(
     new Set(
-      [model, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.6-flash'].filter(
-        Boolean
-      )
+      [
+        lastWorkingModel ?? '',
+        model,
+        'gemini-3.5-flash-lite',
+        'gemini-flash-latest',
+        'gemini-3.8-flash',
+        'gemini-3.6-flash',
+      ].filter(Boolean)
     )
   );
 
@@ -140,20 +163,39 @@ async function callGeminiJson(
   for (const candidateModel of candidates) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       candidateModel
-    )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    )}:generateContent`;
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        // Send key in header (not URL) so it never appears in URLs / logs
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      window.clearTimeout(timer);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('AI 响应超时（超过 45 秒），可能网络较慢，请稍后再试一次。');
+      }
+      throw new Error('网络连接失败：请检查 iPad 是否联网（或 VPN 是否可访问 Google），然后重试。');
+    }
 
     if (response.ok) {
-      const data = (await response.json()) as {
+      let data: {
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          finishReason?: string;
         }>;
       };
+      try {
+        data = await response.json();
+      } finally {
+        window.clearTimeout(timer);
+      }
       const parts = data.candidates?.[0]?.content?.parts ?? [];
       const nonThoughtText = parts
         .filter((p) => !p.thought && typeof p.text === 'string')
@@ -161,15 +203,19 @@ async function callGeminiJson(
         .join('');
       const text = nonThoughtText || parts.map((p) => p.text ?? '').join('');
       if (!text) {
-        throw new Error('Gemini 返回内容为空，请重试。');
+        const reason = data.candidates?.[0]?.finishReason;
+        throw new Error(`Gemini 返回内容为空${reason ? `（${reason}）` : ''}，请重试。`);
       }
+      lastWorkingModel = candidateModel;
       return text;
     }
 
-    const errText = await response.text();
-    lastError = `Gemini API 请求失败 (${response.status}): ${errText.slice(0, 180)}`;
-    // Retry next fallback model when model ID is 404/unavailable or rate-limited (429)
-    if (response.status !== 404 && response.status !== 429) {
+    const errText = await response.text().catch(() => '');
+    window.clearTimeout(timer);
+    lastError = friendlyGeminiError(response.status, errText);
+    if (candidateModel === lastWorkingModel && response.status === 404) lastWorkingModel = null;
+    // Try the next fallback model when the model ID is unavailable (404), rate-limited (429) or overloaded (5xx)
+    if (response.status !== 404 && response.status !== 429 && response.status < 500) {
       throw new Error(lastError);
     }
   }
@@ -195,11 +241,19 @@ function parseJsonFromMarkdown<T>(raw: string): T {
   }
 }
 
-export async function testGeminiApiKey(apiKey: string, model: string): Promise<boolean> {
+export async function testGeminiApiKey(
+  apiKey: string,
+  model: string
+): Promise<{ ok: boolean; modelUsed: string }> {
+  // Always test fresh when parent hits Test Connection
+  lastWorkingModel = null;
   const text = await callGeminiJson(apiKey, model, {
     contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
   });
-  return text.toUpperCase().includes('OK');
+  return {
+    ok: text.toUpperCase().includes('OK'),
+    modelUsed: lastWorkingModel ?? model,
+  };
 }
 
 export async function chatWithGeminiBuddy(params: {
@@ -605,12 +659,20 @@ Return ONLY valid JSON: {"spokenText": "...", "score": 0, "praiseZh": "..."}`,
 
 export type LiveStatus = 'idle' | 'connecting' | 'connected' | 'speaking' | 'error';
 
+const LIVE_MODEL_CANDIDATES = [
+  'models/gemini-4-live',
+  'models/gemini-3.1-flash-live-preview',
+];
+
 export class GeminiLiveVoiceSession {
   private ws: WebSocket | null = null;
   private audioCtx: AudioContext | null = null;
   private mediaStream: MediaStream | null = null;
   private processor: ScriptProcessorNode | null = null;
+  private silentGain: GainNode | null = null;
   private nextPlayTime = 0;
+  private setupDone = false;
+  private intentionalClose = false;
   private onStatus: (status: LiveStatus, message?: string) => void;
   private onTranscript: (role: 'user' | 'assistant', text: string) => void;
 
@@ -624,6 +686,8 @@ export class GeminiLiveVoiceSession {
 
   async connect(apiKey: string, profile: ChildProfile, book?: Book): Promise<void> {
     this.disconnect();
+    this.intentionalClose = false;
+    this.setupDone = false;
     this.onStatus('connecting', '正在连线 Google AI 实时语音伙伴...');
 
     const age = Math.max(4, new Date().getFullYear() - profile.birthYear);
@@ -637,8 +701,12 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.audioCtx = new AudioCtx({ sampleRate: 24000 });
-    await this.audioCtx.resume();
+    try {
+      this.audioCtx = new AudioCtx({ sampleRate: 24000 });
+    } catch {
+      this.audioCtx = new AudioCtx();
+    }
+    await this.audioCtx.resume().catch(() => {});
     this.nextPlayTime = this.audioCtx.currentTime;
 
     try {
@@ -650,21 +718,34 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
         },
       });
     } catch {
+      this.disconnect();
       this.onStatus('error', '无法打开麦克风，请在 Safari 权限中允许访问麦克风。');
       return;
     }
 
+    this.openSocketWithFallback(apiKey.trim(), profile, systemPrompt, 0);
+  }
+
+  private openSocketWithFallback(
+    apiKey: string,
+    profile: ChildProfile,
+    systemPrompt: string,
+    candidateIndex: number
+  ): void {
+    if (this.intentionalClose) return;
+    const modelName = LIVE_MODEL_CANDIDATES[candidateIndex];
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(
-      apiKey.trim()
+      apiKey
     )}`;
 
     const ws = new WebSocket(wsUrl);
     this.ws = ws;
+    this.setupDone = false;
 
     ws.onopen = () => {
       const setupMsg = {
         setup: {
-          model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+          model: modelName,
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -675,6 +756,8 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
               },
             },
           },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
           systemInstruction: {
             parts: [{ text: systemPrompt }],
           },
@@ -702,6 +785,7 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
         };
 
         if (msg.setupComplete) {
+          this.setupDone = true;
           this.onStatus('connected', '已接通！直接开口和 Google AI 聊天吧！');
           this.startMicStreaming();
           // Prompt the buddy to greet the child right away
@@ -748,17 +832,24 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
     };
 
     ws.onerror = () => {
-      this.onStatus(
-        'error',
-        '实时语音通道连接失败（可能该 Key 暂未开通 Live 预览模型或网络受限），可以切换下方的“按住说话回合模式”继续畅聊！'
-      );
+      // Wait for onclose to decide whether to try the next fallback model
     };
 
     ws.onclose = (ev) => {
+      if (this.intentionalClose) return;
+
+      // If setup failed before connecting and we have another Live model candidate, auto-retry it
+      if (!this.setupDone && candidateIndex + 1 < LIVE_MODEL_CANDIDATES.length) {
+        this.onStatus('connecting', '正在切换备用实时语音通道...');
+        this.openSocketWithFallback(apiKey, profile, systemPrompt, candidateIndex + 1);
+        return;
+      }
+
       if (ev.code !== 1000) {
+        const detail = ev.reason ? ` - ${ev.reason.slice(0, 80)}` : '';
         this.onStatus(
           'error',
-          `实时语音已断开 (${ev.code})。您可以重新连接，或使用下方的回合制 AI 语音对话。`
+          `实时语音已断开 (${ev.code}${detail})。可以直接使用下方「🎙️ 说英语」按钮继续畅聊！`
         );
       } else {
         this.onStatus('idle');
@@ -770,7 +861,10 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
     if (!this.audioCtx || !this.mediaStream || !this.ws) return;
     const source = this.audioCtx.createMediaStreamSource(this.mediaStream);
     const processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
+    const silentGain = this.audioCtx.createGain();
+    silentGain.gain.value = 0;
     this.processor = processor;
+    this.silentGain = silentGain;
 
     const inputRate = this.audioCtx.sampleRate;
     const targetRate = 16000;
@@ -785,19 +879,18 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
       this.ws.send(
         JSON.stringify({
           realtimeInput: {
-            mediaChunks: [
-              {
-                mimeType: 'audio/pcm;rate=16000',
-                data: base64,
-              },
-            ],
+            audio: {
+              mimeType: 'audio/pcm;rate=16000',
+              data: base64,
+            },
           },
         })
       );
     };
 
     source.connect(processor);
-    processor.connect(this.audioCtx.destination);
+    processor.connect(silentGain);
+    silentGain.connect(this.audioCtx.destination);
   }
 
   private playPcm24k(base64: string): void {
@@ -823,15 +916,33 @@ Keep every spoken turn short (1-2 simple sentences) and end with a cheerful ques
   }
 
   disconnect(): void {
+    this.intentionalClose = true;
+    this.setupDone = false;
     if (this.processor) {
-      this.processor.disconnect();
+      try {
+        this.processor.disconnect();
+      } catch {
+        // ignore
+      }
       this.processor = null;
+    }
+    if (this.silentGain) {
+      try {
+        this.silentGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.silentGain = null;
     }
     if (this.mediaStream) {
       this.mediaStream.getTracks().forEach((t) => t.stop());
       this.mediaStream = null;
     }
     if (this.ws) {
+      this.ws.onopen = null;
+      this.ws.onmessage = null;
+      this.ws.onerror = null;
+      this.ws.onclose = null;
       try {
         this.ws.close(1000);
       } catch {

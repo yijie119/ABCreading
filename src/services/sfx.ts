@@ -37,6 +37,24 @@ function getCtx(): AudioContext | null {
   return sharedAudioCtx;
 }
 
+// Unlock Web Audio on the child's first tap so later async sounds (e.g. after AI replies) play on iOS Safari
+if (typeof window !== 'undefined') {
+  const unlockOnce = () => {
+    try {
+      const ctx = getCtx();
+      if (ctx && ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+    window.removeEventListener('pointerdown', unlockOnce);
+    window.removeEventListener('touchstart', unlockOnce);
+  };
+  window.addEventListener('pointerdown', unlockOnce, { passive: true, once: true });
+  window.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
+}
+
 function playTone(
   freq: number,
   startOffsetSec: number,
