@@ -1,0 +1,318 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Volume2,
+  Play,
+  Square,
+  BookmarkPlus,
+  Check,
+  Languages,
+} from 'lucide-react';
+import type { Book, ChildProfile, ParentSettings, WordEntry } from '../../types';
+import { speakEnglish, stopSpeaking } from '../../services/speech';
+import { BookIllustration } from '../BookIllustration';
+
+interface ListenStepProps {
+  book: Book;
+  profile: ChildProfile;
+  settings: ParentSettings;
+  suggestedRate: number;
+  savedWordSet: Set<string>;
+  onSaveVocab: (entry: WordEntry) => void;
+  onCompleteStep: () => void;
+}
+
+export const ListenStep: React.FC<ListenStepProps> = ({
+  book,
+  settings,
+  suggestedRate,
+  savedWordSet,
+  onSaveVocab,
+  onCompleteStep,
+}) => {
+  const [pageIdx, setPageIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [autoPlayBook, setAutoPlayBook] = useState(false);
+  const [activeWordIdx, setActiveWordIdx] = useState(-1);
+  const [slowMode, setSlowMode] = useState(suggestedRate < 0.85);
+  const [showZh, setShowZh] = useState(true);
+  const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
+  const [completedTriggered, setCompletedTriggered] = useState(false);
+
+  const page = book.pages[pageIdx] ?? book.pages[0];
+  const words = page.text.split(/\s+/).filter(Boolean);
+  const speechRate = slowMode ? 0.72 : Math.max(0.88, suggestedRate);
+
+  const vocabLookup = new Map<string, WordEntry>();
+  for (const v of book.vocabulary) {
+    vocabLookup.set(v.word.toLowerCase(), v);
+  }
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
+
+  const readCurrentPage = (continueAuto = false) => {
+    setIsPlaying(true);
+    setSelectedWord(null);
+    speakEnglish(page.text, {
+      rate: speechRate,
+      preferredVoiceName: settings.preferredVoiceName,
+      onWordIndex: (idx) => setActiveWordIdx(idx),
+      onEnd: () => {
+        setIsPlaying(false);
+        setActiveWordIdx(-1);
+        if (pageIdx === book.pages.length - 1 && !completedTriggered) {
+          setCompletedTriggered(true);
+          onCompleteStep();
+        }
+        if (continueAuto) {
+          if (pageIdx < book.pages.length - 1) {
+            window.setTimeout(() => {
+              setPageIdx((prev) => prev + 1);
+            }, 650);
+          } else {
+            setAutoPlayBook(false);
+          }
+        }
+      },
+      onError: () => {
+        setIsPlaying(false);
+        setAutoPlayBook(false);
+        setActiveWordIdx(-1);
+      },
+    });
+  };
+
+  useEffect(() => {
+    if (autoPlayBook) {
+      readCurrentPage(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIdx, autoPlayBook]);
+
+  const handleToggleAutoPlay = () => {
+    if (autoPlayBook || isPlaying) {
+      stopSpeaking();
+      setAutoPlayBook(false);
+      setIsPlaying(false);
+      setActiveWordIdx(-1);
+    } else {
+      setAutoPlayBook(true);
+    }
+  };
+
+  const handleWordClick = (rawWord: string) => {
+    const clean = rawWord.replace(/[^a-zA-Z'-]/g, '').toLowerCase();
+    if (!clean) return;
+    stopSpeaking();
+    setAutoPlayBook(false);
+    setIsPlaying(false);
+    speakEnglish(clean, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
+
+    // Find exact or singular stem in book vocabulary
+    const exact =
+      vocabLookup.get(clean) ??
+      vocabLookup.get(clean.replace(/s$/, '')) ??
+      vocabLookup.get(clean.replace(/ed$/, '')) ??
+      vocabLookup.get(clean.replace(/ing$/, ''));
+
+    setSelectedWord(
+      exact ?? {
+        word: clean,
+        phonetic: '',
+        meaningZh: '点击小喇叭再听一次发音，可加入生词本复习',
+        emoji: '🔤',
+      }
+    );
+  };
+
+  const goPage = (delta: number) => {
+    stopSpeaking();
+    setAutoPlayBook(false);
+    setIsPlaying(false);
+    setActiveWordIdx(-1);
+    setSelectedWord(null);
+    const next = Math.max(0, Math.min(book.pages.length - 1, pageIdx + delta));
+    setPageIdx(next);
+    if (next === book.pages.length - 1 && !completedTriggered) {
+      setCompletedTriggered(true);
+      onCompleteStep();
+    }
+  };
+
+  const isSelectedSaved = selectedWord ? savedWordSet.has(selectedWord.word.toLowerCase()) : false;
+
+  return (
+    <div>
+      <div className="book-spread">
+        {/* Left: Picture Book Illustration */}
+        <div className="illustration-stage">
+          <BookIllustration book={book} page={page} />
+        </div>
+
+        {/* Right: Interactive Click-to-Read Text & Controls */}
+        <div className="reader-text-panel">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span className="pill" style={{ background: 'var(--brand-soft)', color: 'var(--brand-deep)' }}>
+              第 {pageIdx + 1} / {book.pages.length} 页 · 点任意单词发音
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className={`btn btn-sm ${slowMode ? 'btn-gold' : 'btn-outline'}`}
+                onClick={() => setSlowMode((s) => !s)}
+              >
+                {slowMode ? '🐢 慢速 0.72x' : '🐇 标准语速'}
+              </button>
+              <button
+                className={`btn btn-sm ${showZh ? 'btn-soft' : 'btn-outline'}`}
+                onClick={() => setShowZh((v) => !v)}
+                title="显示/隐藏中文翻译"
+              >
+                <Languages size={16} />
+                <span>{showZh ? '中英' : '纯英'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="sentence-box">
+            <div className="clickable-sentence">
+              {words.map((token, idx) => {
+                const clean = token.replace(/[^a-zA-Z'-]/g, '').toLowerCase();
+                const isKey =
+                  vocabLookup.has(clean) ||
+                  vocabLookup.has(clean.replace(/s$/, '')) ||
+                  (page.highlightWords ?? []).some((hw) => hw.toLowerCase() === clean);
+
+                return (
+                  <button
+                    key={`${pageIdx}-${idx}`}
+                    type="button"
+                    className={`word-token ${activeWordIdx === idx ? 'speaking' : ''} ${isKey ? 'key-vocab' : ''}`}
+                    onClick={() => handleWordClick(token)}
+                  >
+                    {token}
+                  </button>
+                );
+              })}
+            </div>
+
+            {showZh && <p className="translation-line">{page.translationZh}</p>}
+          </div>
+
+          {/* Interactive Word Dictionary Popup */}
+          {selectedWord && (
+            <div className="word-popup">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: '1.8rem' }}>{selectedWord.emoji}</span>
+                <div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.15rem' }}>
+                    {selectedWord.word}{' '}
+                    {selectedWord.phonetic && (
+                      <span style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                        {selectedWord.phonetic}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
+                    {selectedWord.meaningZh}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="icon-btn"
+                  onClick={() =>
+                    speakEnglish(selectedWord.word, { rate: 0.75, preferredVoiceName: settings.preferredVoiceName })
+                  }
+                  aria-label="再听一遍单词"
+                >
+                  <Volume2 size={18} />
+                </button>
+                <button
+                  className={`btn btn-sm ${isSelectedSaved ? 'btn-success' : 'btn-primary'}`}
+                  onClick={() => onSaveVocab(selectedWord)}
+                  disabled={isSelectedSaved}
+                >
+                  {isSelectedSaved ? <Check size={16} /> : <BookmarkPlus size={16} />}
+                  <span>{isSelectedSaved ? '已收藏' : '生词本'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Audio & Page Turn Controls */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+            <button
+              id="listen-read-page-btn"
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              onClick={() => readCurrentPage(false)}
+            >
+              <Volume2 size={20} />
+              <span>{isPlaying ? '正在朗读...' : '听这一页'}</span>
+            </button>
+            <button
+              id="listen-autoplay-btn"
+              className={`btn ${autoPlayBook ? 'btn-accent' : 'btn-soft'}`}
+              onClick={handleToggleAutoPlay}
+            >
+              {autoPlayBook ? <Square size={18} /> : <Play size={18} />}
+              <span>{autoPlayBook ? '停止连读' : '全书连读'}</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <button
+              className="btn btn-outline"
+              onClick={() => goPage(-1)}
+              disabled={pageIdx === 0}
+            >
+              <ChevronLeft size={20} />
+              <span>上一页</span>
+            </button>
+
+            <div style={{ display: 'flex', gap: 6 }}>
+              {book.pages.map((p, i) => (
+                <button
+                  key={p.pageNumber}
+                  onClick={() => goPage(i - pageIdx)}
+                  style={{
+                    width: i === pageIdx ? 24 : 10,
+                    height: 10,
+                    borderRadius: 999,
+                    border: 'none',
+                    background: i === pageIdx ? 'var(--brand)' : 'var(--bg-soft)',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                  }}
+                  aria-label={`跳到第 ${i + 1} 页`}
+                />
+              ))}
+            </div>
+
+            {pageIdx < book.pages.length - 1 ? (
+              <button className="btn btn-primary" onClick={() => goPage(1)}>
+                <span>下一页</span>
+                <ChevronRight size={20} />
+              </button>
+            ) : (
+              <button
+                className="btn btn-success"
+                onClick={() => {
+                  onCompleteStep();
+                }}
+              >
+                <Check size={20} />
+                <span>听完啦！拿星星</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
