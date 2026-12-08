@@ -49,7 +49,9 @@ export const BookStudio: React.FC<BookStudioProps> = ({
   const completedSteps = progress?.completedSteps ?? [];
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const scroller = document.querySelector('.main-scroll-area');
+    if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeStep]);
 
   const handleCompleteAndAdvance = (step: BookStep, score?: number) => {

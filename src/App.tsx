@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Gamepad2, MessageCircle, Award } from 'lucide-react';
 import type {
   Book,
@@ -59,6 +59,8 @@ export function App() {
   const [sessionMinutes, setSessionMinutes] = useState(0);
   const [showEyeCare, setShowEyeCare] = useState(false);
 
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => {
@@ -81,7 +83,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollAreaRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [mainTab, activeBookId, activeStoryId, activeProfileId]);
 
   // Eye-care minute ticker
@@ -315,139 +317,143 @@ export function App() {
 
       {toastMsg && <div className="toast-banner">{toastMsg}</div>}
 
-      <main className="main-container">
-        {activeStory ? (
-          <InteractiveStoryPlayer
-            key={`${activeProfile.id}-${activeStory.id}`}
-            story={activeStory}
-            profile={activeProfile}
-            settings={settings}
-            suggestedRate={recommendation.suggestedSpeechRate}
-            savedWordSet={savedWordSet}
-            onBack={() => setActiveStoryId(null)}
-            onSaveVocab={(entry) => handleSaveVocab(entry, activeStory.id)}
-            onReachEnding={handleReachStoryEnding}
-          />
-        ) : activeBook ? (
-          <BookStudio
-            key={`${activeProfile.id}-${activeBook.id}`}
-            book={activeBook}
-            profile={activeProfile}
-            settings={settings}
-            progress={childProgressMap.get(activeBook.id)}
-            suggestedRate={recommendation.suggestedSpeechRate}
-            savedWordSet={savedWordSet}
-            onBack={() => setActiveBookId(null)}
-            onSaveVocab={handleSaveVocab}
-            onStepComplete={handleStepComplete}
-          />
-        ) : mainTab === 'books' ? (
-          <BookShelf
-            profile={activeProfile}
-            recommendation={recommendation}
-            interactiveStory={kidStory}
-            progressMap={childProgressMap}
-            hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
-            onOpenBook={(book) => setActiveBookId(book.id)}
-            onOpenStory={(story) => setActiveStoryId(story.id)}
-            onOpenAiGenerator={() => setShowAiGenerator(true)}
-            onPromoteLevel={handlePromoteLevel}
-          />
-        ) : mainTab === 'playground' ? (
-          <PlaygroundView
-            profile={activeProfile}
-            books={books}
-            savedVocab={childVocab}
-            settings={settings}
-            onEarnStars={handleEarnStars}
-            onRemoveVocab={handleRemoveVocab}
-          />
-        ) : mainTab === 'buddy' ? (
-          <div>
-            <section className="hero-banner" style={{ marginBottom: 16 }}>
-              <div>
-                <h1 style={{ fontSize: '1.5rem' }}>
-                  {activeProfile.buddyEmoji} 随时和 {activeProfile.buddyName} 聊英语
-                </h1>
-                <p style={{ color: 'var(--ink-secondary)', fontWeight: 700, fontSize: '0.92rem', marginTop: 4 }}>
-                  不用打开绘本，随时聊 {activeProfile.interests.slice(0, 3).join('、')}，自动匹配 RAZ {activeProfile.currentLevel} 级语速！
-                </p>
-              </div>
-            </section>
-            <InteractStep
-              key={`lounge-${activeProfile.id}`}
+      <div ref={scrollAreaRef} className="main-scroll-area">
+        <main className="main-container">
+          {activeStory ? (
+            <InteractiveStoryPlayer
+              key={`${activeProfile.id}-${activeStory.id}`}
+              story={activeStory}
               profile={activeProfile}
               settings={settings}
               suggestedRate={recommendation.suggestedSpeechRate}
-              onCompleteStep={() => handleEarnStars(2, `💬 英语畅聊太棒了！+2 颗星！`)}
+              savedWordSet={savedWordSet}
+              onBack={() => setActiveStoryId(null)}
+              onSaveVocab={(entry) => handleSaveVocab(entry, activeStory.id)}
+              onReachEnding={handleReachStoryEnding}
             />
+          ) : activeBook ? (
+            <BookStudio
+              key={`${activeProfile.id}-${activeBook.id}`}
+              book={activeBook}
+              profile={activeProfile}
+              settings={settings}
+              progress={childProgressMap.get(activeBook.id)}
+              suggestedRate={recommendation.suggestedSpeechRate}
+              savedWordSet={savedWordSet}
+              onBack={() => setActiveBookId(null)}
+              onSaveVocab={handleSaveVocab}
+              onStepComplete={handleStepComplete}
+            />
+          ) : mainTab === 'books' ? (
+            <BookShelf
+              profile={activeProfile}
+              recommendation={recommendation}
+              interactiveStory={kidStory}
+              progressMap={childProgressMap}
+              hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
+              onOpenBook={(book) => setActiveBookId(book.id)}
+              onOpenStory={(story) => setActiveStoryId(story.id)}
+              onOpenAiGenerator={() => setShowAiGenerator(true)}
+              onPromoteLevel={handlePromoteLevel}
+            />
+          ) : mainTab === 'playground' ? (
+            <PlaygroundView
+              profile={activeProfile}
+              books={books}
+              savedVocab={childVocab}
+              settings={settings}
+              onEarnStars={handleEarnStars}
+              onRemoveVocab={handleRemoveVocab}
+            />
+          ) : mainTab === 'buddy' ? (
+            <div>
+              <section className="hero-banner" style={{ marginBottom: 16 }}>
+                <div>
+                  <h1 style={{ fontSize: '1.5rem' }}>
+                    {activeProfile.buddyEmoji} 随时和 {activeProfile.buddyName} 聊英语
+                  </h1>
+                  <p style={{ color: 'var(--ink-secondary)', fontWeight: 700, fontSize: '0.92rem', marginTop: 4 }}>
+                    不用打开绘本，随时聊 {activeProfile.interests.slice(0, 3).join('、')}，自动匹配 RAZ {activeProfile.currentLevel} 级语速！
+                  </p>
+                </div>
+              </section>
+              <InteractStep
+                key={`lounge-${activeProfile.id}`}
+                profile={activeProfile}
+                settings={settings}
+                suggestedRate={recommendation.suggestedSpeechRate}
+                onCompleteStep={() => handleEarnStars(2, `💬 英语畅聊太棒了！+2 颗星！`)}
+              />
+            </div>
+          ) : (
+            <StickerAlbum
+              profile={activeProfile}
+              settings={settings}
+              onUnlockSticker={handleUnlockSticker}
+              onUpdatePlacedStickers={handleUpdatePlacedStickers}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Bottom Tab Navigation (Pinned Flex Footer; hidden inside Book/Story for full-screen immersion) */}
+      {!activeBook && !activeStory && (
+        <nav className="bottom-nav" aria-label="主导航">
+          <div className="bottom-nav-inner">
+            <button
+              id="nav-books"
+              className={`nav-item ${mainTab === 'books' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveBookId(null);
+                setActiveStoryId(null);
+                setMainTab('books');
+              }}
+            >
+              <BookOpen size={22} />
+              <span>RAZ 绘本馆</span>
+            </button>
+
+            <button
+              id="nav-playground"
+              className={`nav-item ${mainTab === 'playground' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveBookId(null);
+                setActiveStoryId(null);
+                setMainTab('playground');
+              }}
+            >
+              <Gamepad2 size={22} />
+              <span>游乐场/词库</span>
+            </button>
+
+            <button
+              id="nav-buddy"
+              className={`nav-item ${mainTab === 'buddy' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveBookId(null);
+                setActiveStoryId(null);
+                setMainTab('buddy');
+              }}
+            >
+              <MessageCircle size={22} />
+              <span>AI 语音聊</span>
+            </button>
+
+            <button
+              id="nav-stickers"
+              className={`nav-item ${mainTab === 'stickers' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveBookId(null);
+                setActiveStoryId(null);
+                setMainTab('stickers');
+              }}
+            >
+              <Award size={22} />
+              <span>主题收集册</span>
+            </button>
           </div>
-        ) : (
-          <StickerAlbum
-            profile={activeProfile}
-            settings={settings}
-            onUnlockSticker={handleUnlockSticker}
-            onUpdatePlacedStickers={handleUpdatePlacedStickers}
-          />
-        )}
-      </main>
-
-      {/* Bottom Tab Navigation */}
-      <nav className="bottom-nav" aria-label="主导航">
-        <div className="bottom-nav-inner">
-          <button
-            id="nav-books"
-            className={`nav-item ${mainTab === 'books' && !activeBook && !activeStory ? 'active' : ''}`}
-            onClick={() => {
-              setActiveBookId(null);
-              setActiveStoryId(null);
-              setMainTab('books');
-            }}
-          >
-            <BookOpen size={22} />
-            <span>RAZ 绘本馆</span>
-          </button>
-
-          <button
-            id="nav-playground"
-            className={`nav-item ${mainTab === 'playground' && !activeBook && !activeStory ? 'active' : ''}`}
-            onClick={() => {
-              setActiveBookId(null);
-              setActiveStoryId(null);
-              setMainTab('playground');
-            }}
-          >
-            <Gamepad2 size={22} />
-            <span>游乐场/词库</span>
-          </button>
-
-          <button
-            id="nav-buddy"
-            className={`nav-item ${mainTab === 'buddy' && !activeBook && !activeStory ? 'active' : ''}`}
-            onClick={() => {
-              setActiveBookId(null);
-              setActiveStoryId(null);
-              setMainTab('buddy');
-            }}
-          >
-            <MessageCircle size={22} />
-            <span>AI 语音聊</span>
-          </button>
-
-          <button
-            id="nav-stickers"
-            className={`nav-item ${mainTab === 'stickers' && !activeBook && !activeStory ? 'active' : ''}`}
-            onClick={() => {
-              setActiveBookId(null);
-              setActiveStoryId(null);
-              setMainTab('stickers');
-            }}
-          >
-            <Award size={22} />
-            <span>主题收集册</span>
-          </button>
-        </div>
-      </nav>
+        </nav>
+      )}
 
       {/* Modals */}
       {showAiGenerator && (

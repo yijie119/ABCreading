@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.5';
+export const APP_VERSION = 'v1.6';
 export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = '修复 iOS 语速三档切换（0.55x/1.0x/1.2x）· 全面修复 Lucy 界面与 RAZ B 挑战书推荐';
+export const APP_RELEASE_HIGHLIGHTS = '彻底修复 iPad 底部导航栏漂浮遮挡 Bug · 绘本与跟读全屏沉浸模式';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version
