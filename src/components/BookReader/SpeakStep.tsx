@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Volume2, Play, ChevronLeft, ChevronRight, Star } from 'lucide-react';
-import type { Book, ParentSettings } from '../../types';
+import type { Book, ParentSettings, WordEntry } from '../../types';
 import {
   evaluateSpokenSentence,
   isSpeechRecognitionSupported,
@@ -8,6 +8,8 @@ import {
   startListeningOnce,
   stopSpeaking,
 } from '../../services/speech';
+import { lookupWordOffline } from '../../data/wordDictionary';
+import { translateWordWithGemini } from '../../services/gemini';
 import { BookIllustration } from '../BookIllustration';
 
 interface SpeakStepProps {
@@ -27,6 +29,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   const [listening, setListening] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [scoresByPage, setScoresByPage] = useState<Record<number, { score: number; flags: boolean[]; praise: string; spoken: string }>>({});
   const [recordingUrls, setRecordingUrls] = useState<Record<number, string>>({});
 
@@ -157,6 +160,28 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     audio.play().catch(() => {});
   };
 
+  const handleWordTap = async (rawWord: string) => {
+    const clean = rawWord.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '').toLowerCase();
+    if (!clean) return;
+    speakEnglish(clean, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
+    const offlineHit = lookupWordOffline(clean, book.vocabulary);
+    if (offlineHit) {
+      setSelectedWord(offlineHit);
+      return;
+    }
+    if (settings.geminiApiKey.trim()) {
+      setSelectedWord({ word: clean, phonetic: '', meaningZh: '正在查询中文词义...', emoji: '🔎' });
+      try {
+        const aiDef = await translateWordWithGemini(settings.geminiApiKey, settings.geminiModel, clean, page.text);
+        setSelectedWord({ word: clean, ...aiDef });
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    setSelectedWord({ word: clean, phonetic: '', meaningZh: `句子参考：${page.translationZh}`, emoji: '📖' });
+  };
+
   const handlePageMove = (delta: number) => {
     stopSpeaking();
     stopRecogRef.current?.();
@@ -164,6 +189,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     setListening(false);
     setInterimText('');
     setErrorMsg('');
+    setSelectedWord(null);
     setPageIdx((prev) => Math.max(0, Math.min(book.pages.length - 1, prev + delta)));
   };
 
@@ -176,7 +202,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       <div className="reader-text-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <span className="pill" style={{ background: 'var(--brand-soft)', color: 'var(--brand-deep)' }}>
-            🎙️ 跟读配音 · 第 {pageIdx + 1}/{book.pages.length} 页
+            🎙️ 跟读配音 · 第 {pageIdx + 1}/{book.pages.length} 页（点单词看中文）
           </span>
           <span className="pill" style={{ background: 'var(--gold-soft)', color: '#7A4F00' }}>
             已跟读 {completedCount}/{book.pages.length} 句
@@ -188,23 +214,49 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
             {words.map((token, idx) => {
               const matched = currentResult?.flags[idx];
               return (
-                <span
+                <button
                   key={`${pageIdx}-${idx}`}
+                  type="button"
                   className={`word-token ${matched ? 'matched' : ''}`}
-                  onClick={() =>
-                    speakEnglish(token.replace(/[^a-zA-Z'-]/g, ''), {
-                      rate: 0.78,
-                      preferredVoiceName: settings.preferredVoiceName,
-                    })
-                  }
+                  onClick={() => handleWordTap(token)}
                 >
                   {token}
-                </span>
+                </button>
               );
             })}
           </div>
           <p className="translation-line">{page.translationZh}</p>
         </div>
+
+        {selectedWord && (
+          <div className="word-popup">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: '1.6rem' }}>{selectedWord.emoji}</span>
+              <div>
+                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.1rem' }}>
+                  {selectedWord.word}{' '}
+                  {selectedWord.phonetic && (
+                    <span style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                      {selectedWord.phonetic}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
+                  {selectedWord.meaningZh}
+                </div>
+              </div>
+            </div>
+            <button
+              className="icon-btn"
+              onClick={() =>
+                speakEnglish(selectedWord.word, { rate: 0.75, preferredVoiceName: settings.preferredVoiceName })
+              }
+              aria-label="再听一遍单词"
+            >
+              <Volume2 size={18} />
+            </button>
+          </div>
+        )}
 
         {/* Live Transcript / Feedback */}
         {listening && (

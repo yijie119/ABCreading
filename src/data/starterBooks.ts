@@ -28,6 +28,7 @@ export const STARTER_BOOKS: Book[] = [
         pageNumber: 2,
         text: 'I see sweet milk.',
         translationZh: '我看见甜甜的牛奶。',
+        imageUrl: './images/page-lucy-cake-2.jpg',
         sceneKey: 'cake-milk',
         sceneAccent: '🥛',
         highlightWords: ['sweet', 'milk'],

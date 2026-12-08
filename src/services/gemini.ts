@@ -394,6 +394,47 @@ export async function ocrBookPageWithGemini(
   return parseJsonFromMarkdown<{ text: string; translationZh: string }>(raw);
 }
 
+const geminiWordCache = new Map<string, { phonetic: string; meaningZh: string; emoji: string }>();
+
+export async function translateWordWithGemini(
+  apiKey: string,
+  model: string,
+  word: string,
+  contextSentence?: string
+): Promise<{ phonetic: string; meaningZh: string; emoji: string }> {
+  const key = word.toLowerCase();
+  const cached = geminiWordCache.get(key);
+  if (cached) return cached;
+
+  const raw = await callGeminiJson(apiKey, model, {
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `Give a short kid-friendly Chinese dictionary meaning for the English word "${word}"${
+              contextSentence ? ` in the sentence "${contextSentence}"` : ''
+            }. Return ONLY JSON: {"phonetic": "/.../", "meaningZh": "简洁中文词义", "emoji": "one relevant emoji"}`,
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.1,
+    },
+  });
+
+  const parsed = parseJsonFromMarkdown<{ phonetic: string; meaningZh: string; emoji: string }>(raw);
+  const normalized = {
+    phonetic: parsed.phonetic || '',
+    meaningZh: parsed.meaningZh || '英文单词',
+    emoji: parsed.emoji || '🔤',
+  };
+  geminiWordCache.set(key, normalized);
+  return normalized;
+}
+
 // =========================================================================
 // 4. Gemini Multimodal Live API (Real-Time Bidirectional Voice WebSocket)
 // =========================================================================

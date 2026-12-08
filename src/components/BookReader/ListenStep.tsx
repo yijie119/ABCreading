@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import type { Book, ChildProfile, ParentSettings, WordEntry } from '../../types';
 import { speakEnglish, stopSpeaking } from '../../services/speech';
+import { lookupWordOffline } from '../../data/wordDictionary';
+import { translateWordWithGemini } from '../../services/gemini';
 import { BookIllustration } from '../BookIllustration';
 
 interface ListenStepProps {
@@ -105,29 +107,54 @@ export const ListenStep: React.FC<ListenStepProps> = ({
     }
   };
 
-  const handleWordClick = (rawWord: string) => {
-    const clean = rawWord.replace(/[^a-zA-Z'-]/g, '').toLowerCase();
+  const handleWordClick = async (rawWord: string) => {
+    const clean = rawWord.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '').toLowerCase();
     if (!clean) return;
     stopSpeaking();
     setAutoPlayBook(false);
     setIsPlaying(false);
     speakEnglish(clean, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
 
-    // Find exact or singular stem in book vocabulary
-    const exact =
-      vocabLookup.get(clean) ??
-      vocabLookup.get(clean.replace(/s$/, '')) ??
-      vocabLookup.get(clean.replace(/ed$/, '')) ??
-      vocabLookup.get(clean.replace(/ing$/, ''));
+    // 1. Instant offline lookup (book vocabulary + comprehensive RAZ dictionary + inflection resolver)
+    const offlineHit = lookupWordOffline(clean, book.vocabulary);
+    if (offlineHit) {
+      setSelectedWord(offlineHit);
+      return;
+    }
 
-    setSelectedWord(
-      exact ?? {
+    // 2. If rare word (e.g. from newly imported PDF/AI book) and Gemini API Key is set, translate live!
+    if (settings.geminiApiKey.trim()) {
+      setSelectedWord({
         word: clean,
         phonetic: '',
-        meaningZh: '点击小喇叭再听一次发音，可加入生词本复习',
-        emoji: '🔤',
+        meaningZh: '正在查询中文词义...',
+        emoji: '🔎',
+      });
+      try {
+        const aiDef = await translateWordWithGemini(
+          settings.geminiApiKey,
+          settings.geminiModel,
+          clean,
+          page.text
+        );
+        setSelectedWord({
+          word: clean,
+          phonetic: aiDef.phonetic,
+          meaningZh: aiDef.meaningZh,
+          emoji: aiDef.emoji,
+        });
+        return;
+      } catch {
+        // Fall through to graceful message below
       }
-    );
+    }
+
+    setSelectedWord({
+      word: clean,
+      phonetic: '',
+      meaningZh: `句子参考：${page.translationZh}`,
+      emoji: '📖',
+    });
   };
 
   const goPage = (delta: number) => {
