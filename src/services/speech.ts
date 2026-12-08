@@ -69,6 +69,23 @@ export function stopSpeaking(): void {
   }
 }
 
+export type SpeechSpeedPreset = 'slow' | 'normal' | 'fast';
+
+export const SPEED_PRESETS: Record<
+  SpeechSpeedPreset,
+  { rate: number; label: string; shortLabel: string; emoji: string }
+> = {
+  slow: { rate: 0.55, label: '🐢 慢速 0.55x', shortLabel: '慢速', emoji: '🐢' },
+  normal: { rate: 0.95, label: '🎧 标准 1.0x', shortLabel: '标准', emoji: '🎧' },
+  fast: { rate: 1.22, label: '⚡ 快速 1.2x', shortLabel: '快速', emoji: '⚡' },
+};
+
+export function cycleSpeedPreset(current: SpeechSpeedPreset): SpeechSpeedPreset {
+  if (current === 'slow') return 'normal';
+  if (current === 'normal') return 'fast';
+  return 'slow';
+}
+
 export function speakEnglish(text: string, options: SpeakOptions = {}): void {
   stopSpeaking();
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -83,12 +100,17 @@ export function speakEnglish(text: string, options: SpeakOptions = {}): void {
   }
 
   const utterance = new SpeechSynthesisUtterance(cleanText);
-  utterance.lang = 'en-US';
-  utterance.rate = options.rate ?? 0.88;
-  utterance.pitch = options.pitch ?? 1.04;
-
+  // CRITICAL iOS Safari fix: set voice BEFORE rate/pitch so Safari does not reset rate to default!
   const voice = pickBestEnglishVoice(options.preferredVoiceName);
-  if (voice) utterance.voice = voice;
+  if (voice) {
+    utterance.voice = voice;
+    utterance.lang = voice.lang || 'en-US';
+  } else {
+    utterance.lang = 'en-US';
+  }
+  const clampedRate = Math.max(0.45, Math.min(1.5, options.rate ?? 0.92));
+  utterance.rate = clampedRate;
+  utterance.pitch = options.pitch ?? 1.02;
 
   const words = cleanText.split(/\s+/);
   let boundaryFired = false;

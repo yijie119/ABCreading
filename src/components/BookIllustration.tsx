@@ -24,7 +24,7 @@ export const BookIllustration: React.FC<BookIllustrationProps> = ({ book, page, 
           <span
             style={{
               position: 'absolute',
-              top: 12,
+              bottom: 12,
               left: 12,
               background: 'rgba(255,255,255,0.92)',
               color: '#172B4D',
@@ -53,7 +53,7 @@ export const BookIllustration: React.FC<BookIllustrationProps> = ({ book, page, 
           <span
             style={{
               position: 'absolute',
-              top: 12,
+              bottom: 12,
               left: 12,
               background: 'rgba(255,255,255,0.92)',
               color: '#172B4D',

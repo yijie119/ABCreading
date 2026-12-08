@@ -656,7 +656,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
             <span>上一句</span>
           </button>
 
-          <span style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--ink-muted)' }}>
+          <span style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
             已完成 {completedCount}/{book.pages.length} 句
           </span>
 

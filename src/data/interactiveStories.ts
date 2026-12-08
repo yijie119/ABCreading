@@ -11,7 +11,7 @@ export const INTERACTIVE_STORIES: InteractiveStory[] = [
     title: 'The Secret Express to Space!',
     titleZh: '飞向太空的秘密新干线',
     subtitleZh: '融合电车、喷气飞机、棒球与火星科学！由 Michael 亲自决定每一幕剧情走向（共 4 种酷炫结局）',
-    coverEmoji: '🚅🚀',
+    coverEmoji: '🚀',
     accentColor: '#1D6FE2',
     startNodeId: 'm-start',
     nodes: {
@@ -131,7 +131,7 @@ export const INTERACTIVE_STORIES: InteractiveStory[] = [
     title: "Bunny's Magic Snack Party!",
     titleZh: '团子小兔的魔法甜品派对',
     subtitleZh: '融合美味甜点、软萌小动物和酷萌蝴蝶结！让 Lucy 亲手决定小兔和酷萌小猫的派对故事（共 4 种可爱结局）',
-    coverEmoji: '🐰🍰',
+    coverEmoji: '🐰',
     accentColor: '#DE4C86',
     startNodeId: 'l-start',
     nodes: {

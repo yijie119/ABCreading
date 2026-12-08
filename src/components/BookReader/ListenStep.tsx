@@ -10,7 +10,13 @@ import {
   Languages,
 } from 'lucide-react';
 import type { Book, ChildProfile, ParentSettings, WordEntry } from '../../types';
-import { speakEnglish, stopSpeaking } from '../../services/speech';
+import {
+  cycleSpeedPreset,
+  speakEnglish,
+  SPEED_PRESETS,
+  stopSpeaking,
+  type SpeechSpeedPreset,
+} from '../../services/speech';
 import { getPhonicsSyllables, lookupWordOffline } from '../../data/wordDictionary';
 import { translateWordWithGemini } from '../../services/gemini';
 import { BookIllustration } from '../BookIllustration';
@@ -37,14 +43,17 @@ export const ListenStep: React.FC<ListenStepProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoPlayBook, setAutoPlayBook] = useState(false);
   const [activeWordIdx, setActiveWordIdx] = useState(-1);
-  const [slowMode, setSlowMode] = useState(suggestedRate < 0.85);
+  const [speedPreset, setSpeedPreset] = useState<SpeechSpeedPreset>(
+    suggestedRate <= 0.82 ? 'slow' : 'normal'
+  );
   const [showZh, setShowZh] = useState(true);
   const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [completedTriggered, setCompletedTriggered] = useState(false);
 
   const page = book.pages[pageIdx] ?? book.pages[0];
   const words = page.text.split(/\s+/).filter(Boolean);
-  const speechRate = slowMode ? 0.72 : Math.max(0.88, suggestedRate);
+  const currentSpeed = SPEED_PRESETS[speedPreset];
+  const speechRate = currentSpeed.rate;
 
   const vocabLookup = new Map<string, WordEntry>();
   for (const v of book.vocabulary) {
@@ -57,11 +66,11 @@ export const ListenStep: React.FC<ListenStepProps> = ({
     };
   }, []);
 
-  const readCurrentPage = (continueAuto = false) => {
+  const readCurrentPage = (continueAuto = false, overrideRate?: number) => {
     setIsPlaying(true);
     setSelectedWord(null);
     speakEnglish(page.text, {
-      rate: speechRate,
+      rate: overrideRate ?? speechRate,
       preferredVoiceName: settings.preferredVoiceName,
       onWordIndex: (idx) => setActiveWordIdx(idx),
       onEnd: () => {
@@ -96,6 +105,13 @@ export const ListenStep: React.FC<ListenStepProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIdx, autoPlayBook]);
 
+  const handleCycleSpeed = () => {
+    const next = cycleSpeedPreset(speedPreset);
+    setSpeedPreset(next);
+    // Immediately speak current page at the new speed so the child/parent hears the change right away!
+    readCurrentPage(autoPlayBook, SPEED_PRESETS[next].rate);
+  };
+
   const handleToggleAutoPlay = () => {
     if (autoPlayBook || isPlaying) {
       stopSpeaking();
@@ -113,7 +129,7 @@ export const ListenStep: React.FC<ListenStepProps> = ({
     stopSpeaking();
     setAutoPlayBook(false);
     setIsPlaying(false);
-    speakEnglish(clean, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
+    speakEnglish(clean, { rate: speechRate, preferredVoiceName: settings.preferredVoiceName });
 
     // 1. Instant offline lookup (book vocabulary + comprehensive RAZ dictionary + inflection resolver)
     const offlineHit = lookupWordOffline(clean, book.vocabulary);
@@ -185,14 +201,16 @@ export const ListenStep: React.FC<ListenStepProps> = ({
         <div className="reader-text-panel">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span className="pill" style={{ background: 'var(--brand-soft)', color: 'var(--brand-deep)' }}>
-              第 {pageIdx + 1} / {book.pages.length} 页 · 点任意单词发音
+              第 {pageIdx + 1} / {book.pages.length} 页 · 点任意单词看中文
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
-                className={`btn btn-sm ${slowMode ? 'btn-gold' : 'btn-outline'}`}
-                onClick={() => setSlowMode((s) => !s)}
+                id="listen-speed-toggle-btn"
+                className={`btn btn-sm ${speedPreset === 'slow' ? 'btn-gold' : speedPreset === 'fast' ? 'btn-accent' : 'btn-soft'}`}
+                onClick={handleCycleSpeed}
+                title="点击切换朗读语速并立即试听"
               >
-                {slowMode ? '🐢 慢速 0.72x' : '🐇 标准语速'}
+                {currentSpeed.label}
               </button>
               <button
                 className={`btn btn-sm ${showZh ? 'btn-soft' : 'btn-outline'}`}

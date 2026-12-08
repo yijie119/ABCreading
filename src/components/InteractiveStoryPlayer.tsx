@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Volume2, RotateCcw, Sparkles, Trophy, BookmarkPlus, Check } from 'lucide-react';
 import type { ChildProfile, InteractiveStory, ParentSettings, StoryNode, WordEntry } from '../types';
-import { speakEnglish, stopSpeaking } from '../services/speech';
+import {
+  cycleSpeedPreset,
+  speakEnglish,
+  SPEED_PRESETS,
+  stopSpeaking,
+  type SpeechSpeedPreset,
+} from '../services/speech';
 import { getPhonicsSyllables, lookupWordOffline } from '../data/wordDictionary';
 import { renderLucyScene } from './LucyStoryScenes';
 import { renderMichaelScene } from './MichaelStoryScenes';
@@ -45,11 +51,15 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
   const [currentNodeId, setCurrentNodeId] = useState(story.startNodeId);
   const [path, setPath] = useState<string[]>([story.startNodeId]);
   const [activeWordIdx, setActiveWordIdx] = useState(-1);
+  const [speedPreset, setSpeedPreset] = useState<SpeechSpeedPreset>(
+    suggestedRate <= 0.82 ? 'slow' : 'normal'
+  );
   const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [rewardedEndings, setRewardedEndings] = useState<Set<string>>(new Set());
 
   const node = story.nodes[currentNodeId] ?? story.nodes[story.startNodeId];
   const words = node.text.split(/\s+/).filter(Boolean);
+  const currentSpeed = SPEED_PRESETS[speedPreset];
   const unlockedEndings = profile.completedStoryEndings ?? [];
   const totalEndings = Object.values(story.nodes).filter((n) => n.isEnding).length;
   const discoveredForStory = Object.values(story.nodes).filter(
@@ -74,21 +84,27 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentNodeId]);
 
-  const handleReadNode = () => {
+  const handleReadNode = (overrideRate?: number) => {
     setSelectedWord(null);
     speakEnglish(node.text, {
-      rate: Math.max(0.76, suggestedRate),
+      rate: overrideRate ?? currentSpeed.rate,
       preferredVoiceName: settings.preferredVoiceName,
       onWordIndex: (idx) => setActiveWordIdx(idx),
       onEnd: () => setActiveWordIdx(-1),
     });
   };
 
+  const handleCycleSpeed = () => {
+    const next = cycleSpeedPreset(speedPreset);
+    setSpeedPreset(next);
+    handleReadNode(SPEED_PRESETS[next].rate);
+  };
+
   const handleWordClick = (rawWord: string) => {
     const clean = rawWord.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '').toLowerCase();
     if (!clean) return;
     stopSpeaking();
-    speakEnglish(clean, { rate: 0.72, preferredVoiceName: settings.preferredVoiceName });
+    speakEnglish(clean, { rate: currentSpeed.rate, preferredVoiceName: settings.preferredVoiceName });
     const hit = lookupWordOffline(clean);
     setSelectedWord(
       hit
@@ -151,7 +167,7 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
           <span
             style={{
               position: 'absolute',
-              top: 12,
+              bottom: 12,
               left: 12,
               background: 'rgba(255,255,255,0.92)',
               color: '#172B4D',
@@ -169,12 +185,20 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
         <div className="reader-text-panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span className="pill" style={{ background: 'var(--brand-soft)', color: 'var(--brand-deep)' }}>
-              点任意单词看中文与自然拼读
+              点任意单词看中文与拼读
             </span>
-            <button className="btn btn-primary btn-sm" onClick={handleReadNode}>
-              <Volume2 size={17} />
-              <span>听这一幕</span>
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className={`btn btn-sm ${speedPreset === 'slow' ? 'btn-gold' : speedPreset === 'fast' ? 'btn-accent' : 'btn-soft'}`}
+                onClick={handleCycleSpeed}
+              >
+                {currentSpeed.label}
+              </button>
+              <button className="btn btn-primary btn-sm" onClick={() => handleReadNode()}>
+                <Volume2 size={17} />
+                <span>听这一幕</span>
+              </button>
+            </div>
           </div>
 
           <div className="sentence-box">
@@ -193,7 +217,6 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
             <p className="translation-line">{node.translationZh}</p>
           </div>
 
-          {/* Bilingual + Phonics Word Popup */}
           {selectedWord && (
             <div className="word-popup">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -223,11 +246,10 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
             </div>
           )}
 
-          {/* Branching Choices OR Ending Celebration */}
           {node.choices ? (
             <div>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.05rem', marginBottom: 10, color: 'var(--brand-deep)' }}>
-                🧭 {profile.name}，接下来故事怎么发展？选一个英文选项：
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.02rem', marginBottom: 10, color: 'var(--brand-deep)' }}>
+                🧭 接下来怎么发展？选一个英文选项：
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
                 {node.choices.map((choice) => (
@@ -235,7 +257,7 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
                     key={choice.nextNodeId}
                     onClick={() => {
                       speakEnglish(choice.labelEn, {
-                        rate: 0.88,
+                        rate: currentSpeed.rate,
                         preferredVoiceName: settings.preferredVoiceName,
                       });
                       window.setTimeout(() => handleChoose(choice.nextNodeId), 420);
@@ -286,7 +308,7 @@ export const InteractiveStoryPlayer: React.FC<InteractiveStoryPlayerProps> = ({
                     🎉 解锁 {node.endingTitleZh}！
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#7A4F00', fontWeight: 700 }}>
-                    共有 {totalEndings} 种不同结局，点右边按钮再玩一次探索其他路线吧！
+                    共有 {totalEndings} 种不同结局，点按钮再玩一次探索其他路线吧！
                   </div>
                 </div>
               </div>

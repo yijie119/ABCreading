@@ -325,7 +325,19 @@ export const WriteStep: React.FC<WriteStepProps> = ({
 
           <div className="trace-canvas-wrap">
             <div className="trace-guide-lines">
-              <span className="trace-guide-word">{currentTraceWord.word}</span>
+              <span
+                className="trace-guide-word"
+                style={{
+                  fontSize:
+                    currentTraceWord.word.length >= 9
+                      ? 'clamp(2.2rem, 6.2vw, 3.2rem)'
+                      : currentTraceWord.word.length >= 6
+                        ? 'clamp(3rem, 8.2vw, 4.3rem)'
+                        : 'clamp(4rem, 10.5vw, 5.5rem)',
+                }}
+              >
+                {currentTraceWord.word}
+              </span>
             </div>
             <canvas
               ref={canvasRef}

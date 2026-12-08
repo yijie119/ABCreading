@@ -64,11 +64,9 @@ export function getAdaptiveRecommendation(
     return scoreB - scoreA;
   });
 
-  // Evaluate level-up readiness at current or target level
+  // Evaluate level-up readiness at current level -> next level (Lucy A -> B, Michael C -> D)
   const currentOrder = getRazOrder(profile.currentLevel);
-  const nextLevel = getNextRazLevel(
-    getRazOrder(profile.targetLevel) > currentOrder ? profile.targetLevel : profile.currentLevel
-  );
+  const nextLevel = getNextRazLevel(profile.currentLevel);
 
   let completedAtCurrent = 0;
   const accuracySamples: number[] = [];

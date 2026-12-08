@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.4';
+export const APP_VERSION = 'v1.5';
 export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = '自选剧情互动绘本 · 跟读 2.0 慢速拆音 · 贴纸互动装扮基地 · 版本号与一键更新';
+export const APP_RELEASE_HIGHLIGHTS = '修复 iOS 语速三档切换（0.55x/1.0x/1.2x）· 全面修复 Lucy 界面与 RAZ B 挑战书推荐';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version
