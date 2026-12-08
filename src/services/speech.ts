@@ -1,4 +1,4 @@
-// iOS Safari & Chrome friendly Web Speech TTS + Speech Recognition + Audio Playback
+// iOS Safari & Chrome friendly Web Speech TTS + Speech Recognition + Audio Recorder
 
 export interface SpeakOptions {
   rate?: number;
@@ -42,7 +42,6 @@ function pickBestEnglishVoice(preferredName?: string): SpeechSynthesisVoice | nu
     if (exact) return exact;
   }
 
-  // Prioritize warm Apple iOS/macOS voices (Samantha, Karen, Ava, Allison, Tessa) or Google US English
   const priority = [
     'Samantha',
     'Ava',
@@ -103,7 +102,6 @@ export function speakEnglish(text: string, options: SpeakOptions = {}): void {
     }
   };
 
-  // Fallback progressive highlighter for iOS Safari voices that omit onboundary events
   if (options.onWordIndex && words.length > 1) {
     let simulatedIdx = 0;
     const msPerWord = Math.round(390 / (options.rate ?? 0.88));
@@ -148,7 +146,7 @@ export function speakEnglish(text: string, options: SpeakOptions = {}): void {
 }
 
 // =========================================================================
-// Speech Recognition (Web Speech API - Safari & Chrome)
+// Speech Recognition (iOS Safari Safe: Synchronous Start + Interim Fallback)
 // =========================================================================
 
 interface BrowserSpeechRecognition extends EventTarget {
@@ -180,17 +178,24 @@ export function isSpeechRecognitionSupported(): boolean {
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
 }
 
+export function isIosStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  const isIos = /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+  return isIos && (nav.standalone === true || window.matchMedia('(display-mode: standalone)').matches);
+}
+
 export function startListeningOnce(callbacks: {
   onInterim?: (transcript: string) => void;
   onFinal: (transcript: string) => void;
-  onError: (message: string) => void;
+  onError: (message: string, code?: string) => void;
   onEnd?: () => void;
 }): () => void {
   const w = window as unknown as Record<string, new () => BrowserSpeechRecognition>;
   const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
 
   if (!Ctor) {
-    callbacks.onError('当前浏览器暂不支持语音识别，建议使用 iPad/iPhone Safari 或 Chrome。');
+    callbacks.onError('当前浏览器暂不支持内置语音识别，已可切换“录音跟读模式”。', 'unsupported');
     callbacks.onEnd?.();
     return () => {};
   }
@@ -202,49 +207,85 @@ export function startListeningOnce(callbacks: {
   recognition.maxAlternatives = 2;
 
   let finalTranscript = '';
+  let latestCombined = '';
+  let deliveredFinal = false;
+  let hadFatalError = false;
+
+  // Safety timeout (12s) in case iOS Safari hangs without firing onend
+  const safetyTimer = window.setTimeout(() => {
+    try {
+      recognition.stop();
+    } catch {
+      // ignore
+    }
+  }, 12000);
 
   recognition.onresult = (event) => {
     let interim = '';
+    let finals = '';
     for (let i = 0; i < event.results.length; i++) {
       const res = event.results[i];
+      const text = res[0]?.transcript ?? '';
       if (res.isFinal) {
-        finalTranscript += ` ${res[0].transcript}`;
+        finals += ` ${text}`;
       } else {
-        interim += ` ${res[0].transcript}`;
+        interim += ` ${text}`;
       }
     }
-    const combined = (finalTranscript + interim).trim();
-    if (combined) {
-      callbacks.onInterim?.(combined);
+    if (finals.trim()) finalTranscript = finals.trim();
+    latestCombined = `${finals} ${interim}`.trim();
+    if (latestCombined) {
+      callbacks.onInterim?.(latestCombined);
     }
   };
 
   recognition.onerror = (event) => {
-    if (event.error === 'not-allowed') {
-      callbacks.onError('请允许 Safari 使用麦克风权限（设置 → Safari → 麦克风）。');
-    } else if (event.error === 'no-speech') {
-      callbacks.onError('没有听到声音哦，再靠近一点大声读试试！');
+    const code = event.error || 'unknown';
+    if (code === 'aborted' && latestCombined) {
+      // User tapped Stop after speaking — not an error!
+      return;
+    }
+    hadFatalError = true;
+    if (code === 'not-allowed') {
+      callbacks.onError('请允许 Safari 使用麦克风权限（或切换下方“录音跟读”）。', code);
+    } else if (code === 'service-not-allowed') {
+      callbacks.onError(
+        'iPad 当前未开启系统“听写”或处于主屏幕模式受限，已为您切换为「录音跟读」模式！',
+        code
+      );
+    } else if (code === 'no-speech') {
+      callbacks.onError('没有听到声音哦，靠近 iPad 麦克风再大声读试试！', code);
+    } else if (code === 'audio-capture') {
+      callbacks.onError('未能捕获麦克风音频，请确认没有其他 App 占用麦克风。', code);
     } else {
-      callbacks.onError('录音中断了，请再试一次。');
+      callbacks.onError('浏览器语音识别暂时不可用，已为您切换为「录音跟读」模式！', code);
     }
   };
 
   recognition.onend = () => {
-    const cleaned = finalTranscript.trim();
-    if (cleaned) {
-      callbacks.onFinal(cleaned);
+    window.clearTimeout(safetyTimer);
+    // Crucial iOS Safari fix: use latestCombined if Safari never flipped isFinal=true!
+    const bestText = (finalTranscript || latestCombined).trim();
+    if (bestText && !deliveredFinal) {
+      deliveredFinal = true;
+      callbacks.onFinal(bestText);
+    } else if (!bestText && !hadFatalError) {
+      callbacks.onError('没有识别到清晰的英文，可以再试一次或切到“录音跟读”模式！', 'no-speech');
     }
     callbacks.onEnd?.();
   };
 
   try {
+    // MUST be called synchronously inside user click handler for iOS Safari!
     recognition.start();
   } catch {
-    callbacks.onError('麦克风正在忙，请稍等一秒再点一次。');
+    window.clearTimeout(safetyTimer);
+    callbacks.onError('浏览器语音识别启动受限，已为您切换为「录音跟读」模式！', 'start-failed');
     callbacks.onEnd?.();
   }
 
   return () => {
+    window.clearTimeout(safetyTimer);
     try {
       recognition.stop();
     } catch {
@@ -254,8 +295,25 @@ export function startListeningOnce(callbacks: {
 }
 
 /**
+ * Pick an iOS Safari-compatible MediaRecorder MIME type so recorded audio ALWAYS plays back!
+ */
+export function pickRecorderMimeType(): string {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+  const candidates = [
+    'audio/mp4',
+    'audio/mp4;codecs=mp4a.40.2',
+    'audio/aac',
+    'audio/webm;codecs=opus',
+    'audio/webm',
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
+  }
+  return '';
+}
+
+/**
  * Kid-friendly fuzzy matching between target sentence and recognized speech.
- * Generously rewards pronunciation attempts so children stay confident!
  */
 export function evaluateSpokenSentence(
   targetSentence: string,
@@ -274,7 +332,6 @@ export function evaluateSpokenSentence(
     const norm = normalize(word);
     if (!norm) return true;
     if (spokenSet.has(norm)) return true;
-    // Allow close prefix / stem match for kids' developing pronunciation
     return spokenArr.some(
       (s) =>
         (s.length >= 3 && (s.startsWith(norm.slice(0, 3)) || norm.startsWith(s.slice(0, 3)))) ||
@@ -284,7 +341,6 @@ export function evaluateSpokenSentence(
 
   const hits = matchedWordFlags.filter(Boolean).length;
   const rawScore = targetWords.length > 0 ? Math.round((hits / targetWords.length) * 100) : 100;
-  // Encouraging minimum floor when kid actually spoke
   const score = spokenArr.length > 0 ? Math.max(55, rawScore) : 0;
 
   let praiseZh = '勇敢开口了！再跟读一遍会更棒！';

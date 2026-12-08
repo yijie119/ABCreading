@@ -435,6 +435,45 @@ export async function translateWordWithGemini(
   return normalized;
 }
 
+export async function gradeSpokenAudioWithGemini(params: {
+  apiKey: string;
+  model: string;
+  audioBlob: Blob;
+  targetSentence: string;
+}): Promise<{ spokenText: string; score: number; praiseZh: string }> {
+  const { apiKey, model, audioBlob, targetSentence } = params;
+  const buffer = await audioBlob.arrayBuffer();
+  const base64 = arrayBufferToBase64(buffer);
+  const mimeType = (audioBlob.type || 'audio/mp4').split(';')[0];
+
+  const raw = await callGeminiJson(apiKey, model, {
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            inline_data: {
+              mime_type: mimeType,
+              data: base64,
+            },
+          },
+          {
+            text: `A young child is reading aloud this English sentence: "${targetSentence}".
+Listen gently to their voice, transcribe what they said, and give a warm encouraging pronunciation score (60-100 if they tried speaking the sentence, 0 if silent).
+Return ONLY JSON: {"spokenText": "...", "score": 90, "praiseZh": "一句温暖鼓励的中文点评"}`,
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.2,
+    },
+  });
+
+  return parseJsonFromMarkdown<{ spokenText: string; score: number; praiseZh: string }>(raw);
+}
+
 // =========================================================================
 // 4. Gemini Multimodal Live API (Real-Time Bidirectional Voice WebSocket)
 // =========================================================================
