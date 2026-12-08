@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { Book, ChildProfile, ParentSettings, WordEntry } from '../../types';
 import { speakEnglish, stopSpeaking } from '../../services/speech';
-import { lookupWordOffline } from '../../data/wordDictionary';
+import { getPhonicsSyllables, lookupWordOffline } from '../../data/wordDictionary';
 import { translateWordWithGemini } from '../../services/gemini';
 import { BookIllustration } from '../BookIllustration';
 
@@ -238,8 +238,13 @@ export const ListenStep: React.FC<ListenStepProps> = ({
                 <div>
                   <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.15rem' }}>
                     {selectedWord.word}{' '}
+                    {getPhonicsSyllables(selectedWord.word).includes('·') && (
+                      <span style={{ fontSize: '0.84rem', color: 'var(--brand-deep)', fontWeight: 700 }}>
+                        [{getPhonicsSyllables(selectedWord.word)}]
+                      </span>
+                    )}
                     {selectedWord.phonetic && (
-                      <span style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 600, marginLeft: 4 }}>
                         {selectedWord.phonetic}
                       </span>
                     )}

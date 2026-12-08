@@ -313,14 +313,18 @@ export function pickRecorderMimeType(): string {
 }
 
 /**
- * Kid-friendly fuzzy matching between target sentence and recognized speech.
+ * Age-tuned speech matcher:
+ * - Lucy (gentle mode): wider phonetic tolerance + encouraging floor (60)
+ * - Michael (precision mode): tighter matching + authentic accuracy score + clear missed words list
  */
 export function evaluateSpokenSentence(
   targetSentence: string,
-  spokenText: string
+  spokenText: string,
+  strictMode = false
 ): {
   score: number;
   matchedWordFlags: boolean[];
+  missedWords: string[];
   praiseZh: string;
 } {
   const normalize = (w: string) => w.toLowerCase().replace(/[^a-z0-9']/g, '');
@@ -332,6 +336,11 @@ export function evaluateSpokenSentence(
     const norm = normalize(word);
     if (!norm) return true;
     if (spokenSet.has(norm)) return true;
+    if (strictMode) {
+      // Precision mode for Michael: allow only 1-letter slip on 5+ letter words
+      return spokenArr.some((s) => norm.length >= 5 && levenshtein(s, norm) <= 1);
+    }
+    // Gentle mode for Lucy: prefix match or up to 1-2 letter slip
     return spokenArr.some(
       (s) =>
         (s.length >= 3 && (s.startsWith(norm.slice(0, 3)) || norm.startsWith(s.slice(0, 3)))) ||
@@ -339,16 +348,18 @@ export function evaluateSpokenSentence(
     );
   });
 
+  const missedWords = targetWords.filter((_, idx) => !matchedWordFlags[idx]);
   const hits = matchedWordFlags.filter(Boolean).length;
   const rawScore = targetWords.length > 0 ? Math.round((hits / targetWords.length) * 100) : 100;
-  const score = spokenArr.length > 0 ? Math.max(55, rawScore) : 0;
+  const floor = strictMode ? 30 : 58;
+  const score = spokenArr.length > 0 ? Math.max(floor, rawScore) : 0;
 
-  let praiseZh = '勇敢开口了！再跟读一遍会更棒！';
-  if (score >= 90) praiseZh = '发音超级标准！小小英语播音员！🌟';
-  else if (score >= 75) praiseZh = '读得很流利！已经有满满的语感啦！✨';
-  else if (score >= 60) praiseZh = '很棒的尝试！注意亮起星星的词再读一次！💪';
+  let praiseZh = '勇敢开口了！点下面橙色词慢速练一练会更棒！';
+  if (score >= 92) praiseZh = '发音超级标准！小小英语播音员！🌟';
+  else if (score >= 78) praiseZh = '读得很流利！点橙色小词再巩固一下就满分啦！✨';
+  else if (score >= 60) praiseZh = '很棒的尝试！点下面的橙色词跟着慢速拆音读一次！💪';
 
-  return { score, matchedWordFlags, praiseZh };
+  return { score, matchedWordFlags, missedWords, praiseZh };
 }
 
 function levenshtein(a: string, b: string): number {

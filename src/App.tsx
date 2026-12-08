@@ -5,7 +5,9 @@ import type {
   BookProgress,
   BookStep,
   ChildProfile,
+  InteractiveStory,
   ParentSettings,
+  PlacedSticker,
   RazLevel,
   SavedVocab,
   StickerItem,
@@ -22,9 +24,11 @@ import {
   upsertSavedVocab,
 } from './services/db';
 import { getAdaptiveRecommendation } from './services/adaptive';
+import { INTERACTIVE_STORIES } from './data/interactiveStories';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { BookShelf } from './components/BookShelf';
 import { BookStudio } from './components/BookReader/BookStudio';
+import { InteractiveStoryPlayer } from './components/InteractiveStoryPlayer';
 import { PlaygroundView } from './components/PlaygroundView';
 import { StickerAlbum } from './components/StickerAlbum';
 import { InteractStep } from './components/BookReader/InteractStep';
@@ -46,6 +50,7 @@ export function App() {
 
   const [mainTab, setMainTab] = useState<MainTab>('books');
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
   const [showAiGenerator, setShowAiGenerator] = useState(false);
   const [showParentCenter, setShowParentCenter] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -77,7 +82,7 @@ export function App() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [mainTab, activeBookId, activeProfileId]);
+  }, [mainTab, activeBookId, activeStoryId, activeProfileId]);
 
   // Eye-care minute ticker
   useEffect(() => {
@@ -102,6 +107,16 @@ export function App() {
   const activeBook = useMemo(
     () => (activeBookId ? books.find((b) => b.id === activeBookId) ?? null : null),
     [books, activeBookId]
+  );
+
+  const activeStory = useMemo<InteractiveStory | null>(
+    () => (activeStoryId ? INTERACTIVE_STORIES.find((s) => s.id === activeStoryId) ?? null : null),
+    [activeStoryId]
+  );
+
+  const kidStory = useMemo<InteractiveStory | undefined>(
+    () => (activeProfile ? INTERACTIVE_STORIES.find((s) => s.targetKid === activeProfile.theme) : undefined),
+    [activeProfile]
   );
 
   const childProgressMap = useMemo(() => {
@@ -218,11 +233,36 @@ export function App() {
       unlockedStickerIds: [...activeProfile.unlockedStickerIds, sticker.id],
     };
     await updateProfileState(updated);
-    showToast(`🎉 解锁新贴纸：${sticker.emoji} ${sticker.name}！`);
+    showToast(`🎉 解锁新贴纸：${sticker.emoji} ${sticker.name}！快放到场景里装扮吧！`);
     speakEnglish(`Yay! You unlocked ${sticker.nameEn}! ${sticker.funFactEn}`, {
       rate: 0.9,
       preferredVoiceName: settings.preferredVoiceName,
     });
+  };
+
+  const handleUpdatePlacedStickers = async (placed: PlacedSticker[]) => {
+    const updated: ChildProfile = {
+      ...activeProfile,
+      placedStickers: placed,
+    };
+    await updateProfileState(updated);
+  };
+
+  const handleReachStoryEnding = async (endingKey: string, endingTitleZh: string) => {
+    const existing = activeProfile.completedStoryEndings ?? [];
+    const isNew = !existing.includes(endingKey);
+    const reward = isNew ? 4 : 1;
+    const updated: ChildProfile = {
+      ...activeProfile,
+      stars: activeProfile.stars + reward,
+      completedStoryEndings: isNew ? [...existing, endingKey] : existing,
+    };
+    await updateProfileState(updated);
+    showToast(
+      isNew
+        ? `🏆 解锁新剧情结局「${endingTitleZh}」！奖励 +${reward} 颗星！`
+        : `✨ 重温「${endingTitleZh}」真棒！+${reward} 颗星！`
+    );
   };
 
   const handlePromoteLevel = async (nextLevel: RazLevel) => {
@@ -238,6 +278,7 @@ export function App() {
   const handleAddBook = async (book: Book) => {
     await saveCustomBook(book);
     setBooks((prev) => [book, ...prev]);
+    setActiveStoryId(null);
     setActiveBookId(book.id);
     setMainTab('books');
     showToast(`✨ 新绘本《${book.title}》已加入书架！`);
@@ -262,10 +303,12 @@ export function App() {
         onSelectProfile={(id) => {
           setActiveProfileId(id);
           setActiveBookId(null);
+          setActiveStoryId(null);
         }}
         onOpenParentCenter={() => setShowParentCenter(true)}
         onGoHome={() => {
           setActiveBookId(null);
+          setActiveStoryId(null);
           setMainTab('books');
         }}
       />
@@ -273,7 +316,19 @@ export function App() {
       {toastMsg && <div className="toast-banner">{toastMsg}</div>}
 
       <main className="main-container">
-        {activeBook ? (
+        {activeStory ? (
+          <InteractiveStoryPlayer
+            key={`${activeProfile.id}-${activeStory.id}`}
+            story={activeStory}
+            profile={activeProfile}
+            settings={settings}
+            suggestedRate={recommendation.suggestedSpeechRate}
+            savedWordSet={savedWordSet}
+            onBack={() => setActiveStoryId(null)}
+            onSaveVocab={(entry) => handleSaveVocab(entry, activeStory.id)}
+            onReachEnding={handleReachStoryEnding}
+          />
+        ) : activeBook ? (
           <BookStudio
             key={`${activeProfile.id}-${activeBook.id}`}
             book={activeBook}
@@ -290,9 +345,11 @@ export function App() {
           <BookShelf
             profile={activeProfile}
             recommendation={recommendation}
+            interactiveStory={kidStory}
             progressMap={childProgressMap}
             hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
             onOpenBook={(book) => setActiveBookId(book.id)}
+            onOpenStory={(story) => setActiveStoryId(story.id)}
             onOpenAiGenerator={() => setShowAiGenerator(true)}
             onPromoteLevel={handlePromoteLevel}
           />
@@ -330,6 +387,7 @@ export function App() {
             profile={activeProfile}
             settings={settings}
             onUnlockSticker={handleUnlockSticker}
+            onUpdatePlacedStickers={handleUpdatePlacedStickers}
           />
         )}
       </main>
@@ -339,9 +397,10 @@ export function App() {
         <div className="bottom-nav-inner">
           <button
             id="nav-books"
-            className={`nav-item ${mainTab === 'books' && !activeBook ? 'active' : ''}`}
+            className={`nav-item ${mainTab === 'books' && !activeBook && !activeStory ? 'active' : ''}`}
             onClick={() => {
               setActiveBookId(null);
+              setActiveStoryId(null);
               setMainTab('books');
             }}
           >
@@ -351,9 +410,10 @@ export function App() {
 
           <button
             id="nav-playground"
-            className={`nav-item ${mainTab === 'playground' && !activeBook ? 'active' : ''}`}
+            className={`nav-item ${mainTab === 'playground' && !activeBook && !activeStory ? 'active' : ''}`}
             onClick={() => {
               setActiveBookId(null);
+              setActiveStoryId(null);
               setMainTab('playground');
             }}
           >
@@ -363,9 +423,10 @@ export function App() {
 
           <button
             id="nav-buddy"
-            className={`nav-item ${mainTab === 'buddy' && !activeBook ? 'active' : ''}`}
+            className={`nav-item ${mainTab === 'buddy' && !activeBook && !activeStory ? 'active' : ''}`}
             onClick={() => {
               setActiveBookId(null);
+              setActiveStoryId(null);
               setMainTab('buddy');
             }}
           >
@@ -375,9 +436,10 @@ export function App() {
 
           <button
             id="nav-stickers"
-            className={`nav-item ${mainTab === 'stickers' && !activeBook ? 'active' : ''}`}
+            className={`nav-item ${mainTab === 'stickers' && !activeBook && !activeStory ? 'active' : ''}`}
             onClick={() => {
               setActiveBookId(null);
+              setActiveStoryId(null);
               setMainTab('stickers');
             }}
           >

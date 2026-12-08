@@ -31,6 +31,14 @@ export type KidTheme = 'michael' | 'lucy';
 
 export type WritingMode = 'trace-and-tiles' | 'dictation-and-sentences';
 
+export interface PlacedSticker {
+  uid: string;
+  stickerId: string;
+  x: number; // percentage 5-95
+  y: number; // percentage 10-90
+  scale: number; // 0.8 - 1.5
+}
+
 export interface ChildProfile {
   id: string;
   name: string;
@@ -46,6 +54,8 @@ export interface ChildProfile {
   streakDays: number;
   lastActiveDate: string; // YYYY-MM-DD
   unlockedStickerIds: string[];
+  placedStickers?: PlacedSticker[];
+  completedStoryEndings?: string[];
   galleryName: string;
   gallerySubtitle: string;
   buddyName: string;
@@ -58,7 +68,40 @@ export interface WordEntry {
   phonetic: string;
   meaningZh: string;
   emoji: string;
+  syllables?: string;
   example?: string;
+}
+
+export interface StoryChoice {
+  labelEn: string;
+  labelZh: string;
+  emoji: string;
+  nextNodeId: string;
+}
+
+export interface StoryNode {
+  id: string;
+  text: string;
+  translationZh: string;
+  sceneTheme: 'station' | 'jet' | 'tunnel' | 'stadium' | 'mars' | 'saturn' | 'sakura' | 'bakery' | 'icecream' | 'bowroom' | 'teaparty' | 'candy';
+  sceneEmojis: string[];
+  choices?: [StoryChoice, StoryChoice];
+  isEnding?: boolean;
+  endingTitleZh?: string;
+  endingBadgeEmoji?: string;
+}
+
+export interface InteractiveStory {
+  id: string;
+  targetKid: KidTheme;
+  level: RazLevel;
+  title: string;
+  titleZh: string;
+  subtitleZh: string;
+  coverEmoji: string;
+  accentColor: string;
+  startNodeId: string;
+  nodes: Record<string, StoryNode>;
 }
 
 export interface BookPage {

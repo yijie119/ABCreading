@@ -9,8 +9,10 @@ import {
   Star,
   Radio,
   Disc,
+  BookmarkPlus,
+  Check,
 } from 'lucide-react';
-import type { Book, ParentSettings, WordEntry } from '../../types';
+import type { Book, ChildProfile, ParentSettings, WordEntry } from '../../types';
 import {
   evaluateSpokenSentence,
   isIosStandalonePwa,
@@ -20,14 +22,17 @@ import {
   startListeningOnce,
   stopSpeaking,
 } from '../../services/speech';
-import { lookupWordOffline } from '../../data/wordDictionary';
+import { getPhonicsSyllables, lookupWordOffline } from '../../data/wordDictionary';
 import { gradeSpokenAudioWithGemini, translateWordWithGemini } from '../../services/gemini';
 import { BookIllustration } from '../BookIllustration';
 
 interface SpeakStepProps {
   book: Book;
+  profile: ChildProfile;
   settings: ParentSettings;
   suggestedRate: number;
+  savedWordSet: Set<string>;
+  onSaveVocab: (entry: WordEntry) => void;
   onCompleteStep: (avgScore: number) => void;
 }
 
@@ -35,12 +40,15 @@ type SpeakMode = 'recognition' | 'recorder';
 
 export const SpeakStep: React.FC<SpeakStepProps> = ({
   book,
+  profile,
   settings,
   suggestedRate,
+  savedWordSet,
+  onSaveVocab,
   onCompleteStep,
 }) => {
+  const strictMode = profile.theme === 'michael';
   const speechSupported = isSpeechRecognitionSupported();
-  // On iOS Home-Screen PWA, WebKit often restricts webkitSpeechRecognition, so default safely to recorder mode there!
   const [mode, setMode] = useState<SpeakMode>(() =>
     !speechSupported || isIosStandalonePwa() ? 'recorder' : 'recognition'
   );
@@ -53,7 +61,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [scoresByPage, setScoresByPage] = useState<
-    Record<number, { score: number; flags: boolean[]; praise: string; spoken: string }>
+    Record<number, { score: number; flags: boolean[]; missedWords: string[]; praise: string; spoken: string }>
   >({});
   const [recordingUrls, setRecordingUrls] = useState<Record<number, string>>({});
 
@@ -100,9 +108,6 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     };
   }, []);
 
-  // =========================================================================
-  // MODE 1: Synchronous Browser Speech Recognition (ZERO getUserMedia clash!)
-  // =========================================================================
   const handleRecognitionClick = () => {
     if (listening) {
       stopRecogRef.current?.();
@@ -116,16 +121,16 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     setListening(true);
     const activeIdx = pageIdx;
 
-    // Called 100% synchronously inside click handler for iOS Safari!
     stopRecogRef.current = startListeningOnce({
       onInterim: (t) => setInterimText(t),
       onFinal: (spoken) => {
-        const res = evaluateSpokenSentence(page.text, spoken);
+        const res = evaluateSpokenSentence(page.text, spoken, strictMode);
         setScoresByPage((prev) => ({
           ...prev,
           [activeIdx]: {
             score: res.score,
             flags: res.matchedWordFlags,
+            missedWords: res.missedWords,
             praise: res.praiseZh,
             spoken,
           },
@@ -133,7 +138,6 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       },
       onError: (msg, code) => {
         setErrorMsg(msg);
-        // Automatically switch to 100%-compatible iPad Recorder mode if Safari blocks SpeechRecognition
         if (code === 'service-not-allowed' || code === 'start-failed' || code === 'unsupported') {
           setMode('recorder');
         }
@@ -144,12 +148,8 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     });
   };
 
-  // =========================================================================
-  // MODE 2: Native iPad MediaRecorder + Live Volume Meter + Optional Gemini Grading
-  // =========================================================================
   const handleRecorderClick = async () => {
     if (listening) {
-      // Stop recording -> triggers recorder.onstop to save & grade!
       if (volumeRafRef.current !== null) {
         cancelAnimationFrame(volumeRafRef.current);
         volumeRafRef.current = null;
@@ -180,7 +180,6 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       mediaStreamRef.current = stream;
       chunksRef.current = [];
 
-      // Live microphone volume visualizer so child can see iPad hearing their voice!
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -231,7 +230,6 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         const url = URL.createObjectURL(blob);
         setRecordingUrls((prev) => ({ ...prev, [activeIdx]: url }));
 
-        // If Gemini API Key is set, grade the child's actual voice recording with Gemini!
         if (settings.geminiApiKey.trim()) {
           setGradingAudio(true);
           try {
@@ -241,12 +239,17 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               audioBlob: blob,
               targetSentence: activeSentence,
             });
-            const matched = evaluateSpokenSentence(activeSentence, graded.spokenText || activeSentence);
+            const matched = evaluateSpokenSentence(
+              activeSentence,
+              graded.spokenText || activeSentence,
+              strictMode
+            );
             setScoresByPage((prev) => ({
               ...prev,
               [activeIdx]: {
-                score: Math.max(graded.score, 65),
+                score: Math.max(graded.score, strictMode ? 45 : 65),
                 flags: matched.matchedWordFlags,
+                missedWords: matched.missedWords,
                 praise: graded.praiseZh || matched.praiseZh,
                 spoken: graded.spokenText || activeSentence,
               },
@@ -257,6 +260,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               [activeIdx]: {
                 score: 92,
                 flags: Array(activeWordCount).fill(true),
+                missedWords: [],
                 praise: '声音录下来啦！点「回放我的声音」和示范对比一下，读得真棒！🌟',
                 spoken: '已录制你的原声跟读',
               },
@@ -270,6 +274,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
             [activeIdx]: {
               score: 92,
               flags: Array(activeWordCount).fill(true),
+              missedWords: [],
               praise: '大声跟读成功！点「回放我的声音」听听自己有多棒！🌟',
               spoken: '已录制你的原声跟读（可随时回放对比）',
             },
@@ -312,17 +317,23 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     });
   };
 
-  const handleWordTap = async (rawWord: string) => {
+  const handleWordTap = async (rawWord: string, extraSlow = false) => {
     const clean = rawWord.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '').toLowerCase();
     if (!clean) return;
-    speakEnglish(clean, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
+    speakEnglish(clean, { rate: extraSlow ? 0.66 : 0.76, preferredVoiceName: settings.preferredVoiceName });
     const offlineHit = lookupWordOffline(clean, book.vocabulary);
     if (offlineHit) {
-      setSelectedWord(offlineHit);
+      setSelectedWord({ ...offlineHit, syllables: getPhonicsSyllables(clean) });
       return;
     }
     if (settings.geminiApiKey.trim()) {
-      setSelectedWord({ word: clean, phonetic: '', meaningZh: '正在查询中文词义...', emoji: '🔎' });
+      setSelectedWord({
+        word: clean,
+        phonetic: '',
+        meaningZh: '正在查询中文词义...',
+        emoji: '🔎',
+        syllables: getPhonicsSyllables(clean),
+      });
       try {
         const aiDef = await translateWordWithGemini(
           settings.geminiApiKey,
@@ -330,13 +341,19 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
           clean,
           page.text
         );
-        setSelectedWord({ word: clean, ...aiDef });
+        setSelectedWord({ word: clean, ...aiDef, syllables: getPhonicsSyllables(clean) });
         return;
       } catch {
         // fallback below
       }
     }
-    setSelectedWord({ word: clean, phonetic: '', meaningZh: `句子参考：${page.translationZh}`, emoji: '📖' });
+    setSelectedWord({
+      word: clean,
+      phonetic: '',
+      meaningZh: `句子参考：${page.translationZh}`,
+      emoji: '📖',
+      syllables: getPhonicsSyllables(clean),
+    });
   };
 
   const handlePageMove = (delta: number) => {
@@ -350,6 +367,8 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     setPageIdx((prev) => Math.max(0, Math.min(book.pages.length - 1, prev + delta)));
   };
 
+  const isSelectedSaved = selectedWord ? savedWordSet.has(selectedWord.word.toLowerCase()) : false;
+
   return (
     <div className="book-spread">
       <div className="illustration-stage">
@@ -357,10 +376,9 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       </div>
 
       <div className="reader-text-panel">
-        {/* Top Row: Progress + Mode Switcher */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <span className="pill" style={{ background: 'var(--brand-soft)', color: 'var(--brand-deep)' }}>
-            🎙️ 跟读 · 第 {pageIdx + 1}/{book.pages.length} 页（点词看中文）
+            🎙️ 跟读 · 第 {pageIdx + 1}/{book.pages.length} 页（{strictMode ? '精准纠音' : '温柔鼓励'}）
           </span>
           <div style={{ display: 'flex', gap: 6 }}>
             <button
@@ -371,7 +389,6 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
                 setMode('recognition');
               }}
               disabled={!speechSupported}
-              title="逐词实时识别打分"
             >
               <Radio size={15} />
               <span>实时评分</span>
@@ -383,7 +400,6 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
                 setErrorMsg('');
                 setMode('recorder');
               }}
-              title="iPad/主屏幕全兼容录音并回放"
             >
               <Disc size={15} />
               <span>录音跟读</span>
@@ -394,13 +410,15 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         <div className="sentence-box">
           <div className="clickable-sentence">
             {words.map((token, idx) => {
+              const hasResult = Boolean(currentResult);
               const matched = currentResult?.flags[idx];
+              const cls = hasResult ? (matched ? 'matched' : 'missed') : '';
               return (
                 <button
                   key={`${pageIdx}-${idx}`}
                   type="button"
-                  className={`word-token ${matched ? 'matched' : ''}`}
-                  onClick={() => handleWordTap(token)}
+                  className={`word-token ${cls}`}
+                  onClick={() => handleWordTap(token, hasResult && !matched)}
                 >
                   {token}
                 </button>
@@ -410,6 +428,43 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
           <p className="translation-line">{page.translationZh}</p>
         </div>
 
+        {/* Phonics Slow-Drill Bar for Missed / Tricky Words (Google Read Along / Ello inspired!) */}
+        {currentResult && currentResult.missedWords.length > 0 && !listening && (
+          <div
+            style={{
+              background: '#FFF7ED',
+              border: '1.5px solid #FDBA74',
+              borderRadius: 14,
+              padding: '10px 14px',
+            }}
+          >
+            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#9A3412', marginBottom: 8 }}>
+              🎯 这几个词再慢速跟读一下就完美啦（点词拆音慢读）：
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {currentResult.missedWords.map((mw, i) => {
+                const syl = getPhonicsSyllables(mw);
+                return (
+                  <button
+                    key={`${mw}-${i}`}
+                    className="btn btn-sm"
+                    style={{
+                      background: '#FFFFFF',
+                      border: '1.5px solid #FB923C',
+                      color: '#9A3412',
+                      minHeight: 34,
+                    }}
+                    onClick={() => handleWordTap(mw, true)}
+                  >
+                    <Volume2 size={14} />
+                    <span>{syl}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {selectedWord && (
           <div className="word-popup">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -417,26 +472,36 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               <div>
                 <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.1rem' }}>
                   {selectedWord.word}{' '}
-                  {selectedWord.phonetic && (
-                    <span style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 600 }}>
-                      {selectedWord.phonetic}
+                  {selectedWord.syllables && selectedWord.syllables.includes('·') && (
+                    <span style={{ fontSize: '0.84rem', color: 'var(--brand-deep)', marginLeft: 4 }}>
+                      [{selectedWord.syllables}]
                     </span>
                   )}
                 </div>
-                <div style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
-                  {selectedWord.meaningZh}
+                <div style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
+                  {selectedWord.phonetic} {selectedWord.meaningZh}
                 </div>
               </div>
             </div>
-            <button
-              className="icon-btn"
-              onClick={() =>
-                speakEnglish(selectedWord.word, { rate: 0.75, preferredVoiceName: settings.preferredVoiceName })
-              }
-              aria-label="再听一遍单词"
-            >
-              <Volume2 size={18} />
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className="icon-btn"
+                onClick={() =>
+                  speakEnglish(selectedWord.word, { rate: 0.68, preferredVoiceName: settings.preferredVoiceName })
+                }
+                aria-label="慢速再听一遍"
+              >
+                <Volume2 size={18} />
+              </button>
+              <button
+                className={`btn btn-sm ${isSelectedSaved ? 'btn-success' : 'btn-primary'}`}
+                onClick={() => onSaveVocab(selectedWord)}
+                disabled={isSelectedSaved}
+              >
+                {isSelectedSaved ? <Check size={15} /> : <BookmarkPlus size={15} />}
+                <span>{isSelectedSaved ? '已收藏' : '生词本'}</span>
+              </button>
+            </div>
           </div>
         )}
 

@@ -1,0 +1,243 @@
+import type { InteractiveStory } from '../types';
+
+export const INTERACTIVE_STORIES: InteractiveStory[] = [
+  // =========================================================================
+  // MICHAEL'S INTERACTIVE ADVENTURE (RAZ C-D · Trains + Planes + Baseball + Space)
+  // =========================================================================
+  {
+    id: 'adventure-michael-space-train',
+    targetKid: 'michael',
+    level: 'D',
+    title: 'The Secret Express to Space!',
+    titleZh: '飞向太空的秘密新干线',
+    subtitleZh: '融合电车、喷气飞机、棒球与火星科学！由 Michael 亲自决定每一幕剧情走向（共 4 种酷炫结局）',
+    coverEmoji: '🚅🚀',
+    accentColor: '#1D6FE2',
+    startNodeId: 'm-start',
+    nodes: {
+      'm-start': {
+        id: 'm-start',
+        text: 'Michael finds a glowing golden ticket at the bright train station. Two awesome rides wait outside!',
+        translationZh: 'Michael 在明亮的车站里发现了一张发光的金色车票。外面停着两辆超酷的座驾！',
+        sceneTheme: 'station',
+        sceneEmojis: ['🎫', '🚅', '✈️'],
+        choices: [
+          {
+            labelEn: 'Board the Silver Space Train',
+            labelZh: '登上银色太空新干线',
+            emoji: '🚅',
+            nextNodeId: 'm-train',
+          },
+          {
+            labelEn: 'Fly the Super Sky Jet',
+            labelZh: '驾驶超级喷气飞机起飞',
+            emoji: '✈️',
+            nextNodeId: 'm-jet',
+          },
+        ],
+      },
+      'm-train': {
+        id: 'm-train',
+        text: 'Whoosh! The electric train glides up a shining rainbow track straight into the starry sky!',
+        translationZh: '呼——！电动列车沿着闪亮的彩虹铁轨一路疾驰，径直冲进璀璨星空！',
+        sceneTheme: 'tunnel',
+        sceneEmojis: ['🚅', '🌈', '⭐'],
+        choices: [
+          {
+            labelEn: 'Zoom to Mars Red Canyon',
+            labelZh: '驶向火星红色大峡谷',
+            emoji: '🪐',
+            nextNodeId: 'm-end-mars',
+          },
+          {
+            labelEn: 'Stop at the Moon Baseball Park',
+            labelZh: '停靠月球太空棒球场',
+            emoji: '⚾',
+            nextNodeId: 'm-end-baseball',
+          },
+        ],
+      },
+      'm-jet': {
+        id: 'm-jet',
+        text: 'Roar! Pilot Michael checks the glowing cockpit screens and lifts the jet high above fluffy clouds!',
+        translationZh: '轰鸣声响起！飞行员 Michael 检查发光的驾驶舱仪表盘，驾机冲上软绵绵的云端！',
+        sceneTheme: 'jet',
+        sceneEmojis: ['✈️', '☁️', '👨‍✈️'],
+        choices: [
+          {
+            labelEn: 'Race around Saturn Rings',
+            labelZh: '环绕土星绚丽光环竞速',
+            emoji: '🪐',
+            nextNodeId: 'm-end-saturn',
+          },
+          {
+            labelEn: 'Land at the Sky Baseball Stadium',
+            labelZh: '降落在云端天空棒球场',
+            emoji: '🏟️',
+            nextNodeId: 'm-end-skyball',
+          },
+        ],
+      },
+      'm-end-mars': {
+        id: 'm-end-mars',
+        text: 'The express train lands softly on Mars! A friendly solar rover waves and shares glowing space crystals with Captain Michael!',
+        translationZh: '特快列车稳稳降落在火星上！友好的太阳能火星车挥手欢迎，还把发光太空水晶送给 Michael 船长！',
+        sceneTheme: 'mars',
+        sceneEmojis: ['🤖', '💎', '🚀'],
+        isEnding: true,
+        endingTitleZh: '结局 1：火星水晶探险家',
+        endingBadgeEmoji: '🪐',
+      },
+      'm-end-baseball': {
+        id: 'm-end-baseball',
+        text: 'Crack! Michael swings his wooden bat on the Moon! In low space gravity, the baseball soars right around a star!',
+        translationZh: '砰！Michael 在月球上大力挥棒！在太空低重力下，棒球直接绕着一颗星星高高飞了一圈！',
+        sceneTheme: 'stadium',
+        sceneEmojis: ['⚾', '🌙', '🏆'],
+        isEnding: true,
+        endingTitleZh: '结局 2：月球全垒打之王',
+        endingBadgeEmoji: '⚾',
+      },
+      'm-end-saturn': {
+        id: 'm-end-saturn',
+        text: 'Wide jet wings glide smoothly past icy rings of Saturn! Michael snaps amazing science photos for Earth!',
+        translationZh: '宽大的机翼平顺掠过土星冰晶光环！Michael 拍下精彩的科学照片传回地球！',
+        sceneTheme: 'saturn',
+        sceneEmojis: ['🪐', '📷', '✨'],
+        isEnding: true,
+        endingTitleZh: '结局 3：土星光环王牌飞行员',
+        endingBadgeEmoji: '✈️',
+      },
+      'm-end-skyball': {
+        id: 'm-end-skyball',
+        text: 'Michael steps onto home plate above the golden clouds! All his teammates jump and cheer for the flying hero!',
+        translationZh: 'Michael 在金色云海之上的球场踏上本垒！所有队友欢呼跳跃，为飞天小英雄喝彩！',
+        sceneTheme: 'stadium',
+        sceneEmojis: ['☁️', '⚾', '🎉'],
+        isEnding: true,
+        endingTitleZh: '结局 4：云端全垒打英雄',
+        endingBadgeEmoji: '🏆',
+      },
+    },
+  },
+
+  // =========================================================================
+  // LUCY'S INTERACTIVE ADVENTURE (RAZ A · Food + Cute Animals + Cool-Cute Vibe)
+  // =========================================================================
+  {
+    id: 'adventure-lucy-magic-party',
+    targetKid: 'lucy',
+    level: 'A',
+    title: "Bunny's Magic Snack Party!",
+    titleZh: '团子小兔的魔法甜品派对',
+    subtitleZh: '融合美味甜点、软萌小动物和酷萌蝴蝶结！让 Lucy 亲手决定小兔和酷萌小猫的派对故事（共 4 种可爱结局）',
+    coverEmoji: '🐰🍰',
+    accentColor: '#DE4C86',
+    startNodeId: 'l-start',
+    nodes: {
+      'l-start': {
+        id: 'l-start',
+        text: 'Little Bunny wakes up on a sunny day. She wants to make a yummy party!',
+        translationZh: '小白兔在阳光明媚的一天醒来。她想办一场美味的派对！',
+        sceneTheme: 'sakura',
+        sceneEmojis: ['🐰', '🌸', '☀️'],
+        choices: [
+          {
+            labelEn: 'Bake a Pink Strawberry Cake',
+            labelZh: '烤一个粉色草莓蛋糕',
+            emoji: '🍰',
+            nextNodeId: 'l-cake',
+          },
+          {
+            labelEn: 'Visit Panda Ice Cream Shop',
+            labelZh: '去熊猫的彩虹冰淇淋店',
+            emoji: '🍦',
+            nextNodeId: 'l-ice',
+          },
+        ],
+      },
+      'l-cake': {
+        id: 'l-cake',
+        text: 'Bunny puts sweet cream and red berries on the big cake. Who comes to help?',
+        translationZh: '小兔把甜甜的奶油和红草莓放在大蛋糕上。谁来帮忙呢？',
+        sceneTheme: 'bakery',
+        sceneEmojis: ['🍰', '🍓', '🥣'],
+        choices: [
+          {
+            labelEn: 'Cool Kitty with Purple Bow',
+            labelZh: '戴紫色蝴蝶结的酷萌小猫',
+            emoji: '🎀',
+            nextNodeId: 'l-end-bow',
+          },
+          {
+            labelEn: 'Fluffy Bear with Red Apple',
+            labelZh: '抱着红苹果的软萌小熊',
+            emoji: '🐻',
+            nextNodeId: 'l-end-tea',
+          },
+        ],
+      },
+      'l-ice': {
+        id: 'l-ice',
+        text: 'Panda smiles and scoops sunny mango and cool mint ice cream! What goes on top?',
+        translationZh: '熊猫笑眯眯地挖了芒果和薄荷冰淇淋球！最顶上放什么好呢？',
+        sceneTheme: 'icecream',
+        sceneEmojis: ['🐼', '🍨', '🌈'],
+        choices: [
+          {
+            labelEn: 'A Shiny Star Candy',
+            labelZh: '一颗闪亮的星星糖果',
+            emoji: '🍭',
+            nextNodeId: 'l-end-candy',
+          },
+          {
+            labelEn: 'A Sweet Red Cherry',
+            labelZh: '一颗甜甜的大红樱桃',
+            emoji: '🍒',
+            nextNodeId: 'l-end-picnic',
+          },
+        ],
+      },
+      'l-end-bow': {
+        id: 'l-end-bow',
+        text: 'Cool Kitty puts a shiny pink bow on the cake! Bunny and Kitty laugh under the bright moon!',
+        translationZh: '酷萌小猫在蛋糕上系了一个闪亮蝴蝶结！小兔和小猫在明亮的月光下哈哈大笑！',
+        sceneTheme: 'bowroom',
+        sceneEmojis: ['🎀', '🍰', '🌙'],
+        isEnding: true,
+        endingTitleZh: '结局 1：酷萌星月蛋糕派对',
+        endingBadgeEmoji: '🎀',
+      },
+      'l-end-tea': {
+        id: 'l-end-tea',
+        text: 'Little Bear brings sweet tea and rice balls! All the cute fluffy friends eat yummy cake together!',
+        translationZh: '小熊带来了甜甜的茶和饭团！所有软萌可爱的朋友们一起享用美味蛋糕！',
+        sceneTheme: 'teaparty',
+        sceneEmojis: ['🐻', '🍵', '🍰'],
+        isEnding: true,
+        endingTitleZh: '结局 2：软萌下午茶野餐会',
+        endingBadgeEmoji: '🧁',
+      },
+      'l-end-candy': {
+        id: 'l-end-candy',
+        text: 'Magic! The rainbow lollipop sparkles like a star! Lucy and Bunny dance with sweet smiles!',
+        translationZh: '变魔法啦！彩虹棒棒糖像星星一样闪闪发光！Lucy 和小兔挂着甜甜的笑容一起跳舞！',
+        sceneTheme: 'candy',
+        sceneEmojis: ['🍭', '⭐', '✨'],
+        isEnding: true,
+        endingTitleZh: '结局 3：彩虹星星糖魔法秀',
+        endingBadgeEmoji: '🍭',
+      },
+      'l-end-picnic': {
+        id: 'l-end-picnic',
+        text: 'Panda puts a red cherry on top! Bunny, Cat, and Bear lick rainbow cones under pink flowers!',
+        translationZh: '熊猫放上一颗红樱桃！小兔、小猫和小熊在粉色樱花树下开心舔着彩虹甜筒！',
+        sceneTheme: 'sakura',
+        sceneEmojis: ['🍒', '🍦', '🌸'],
+        isEnding: true,
+        endingTitleZh: '结局 4：樱花树下的彩虹冰淇淋',
+        endingBadgeEmoji: '🍦',
+      },
+    },
+  },
+];

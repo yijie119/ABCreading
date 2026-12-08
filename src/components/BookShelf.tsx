@@ -1,15 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { Sparkles, Trophy, BookOpenCheck, Wand2, Filter } from 'lucide-react';
-import type { AdaptiveRecommendation, Book, BookProgress, ChildProfile, RazLevel } from '../types';
+import { Sparkles, Trophy, BookOpenCheck, Wand2, Filter, Compass } from 'lucide-react';
+import type {
+  AdaptiveRecommendation,
+  Book,
+  BookProgress,
+  ChildProfile,
+  InteractiveStory,
+  RazLevel,
+} from '../types';
 import { RAZ_LEVEL_MAP, RAZ_LEVEL_SPECS } from '../data/razLevels';
 import { BookIllustration } from './BookIllustration';
 
 interface BookShelfProps {
   profile: ChildProfile;
   recommendation: AdaptiveRecommendation;
+  interactiveStory?: InteractiveStory;
   progressMap: Map<string, BookProgress>;
   hasGeminiKey: boolean;
   onOpenBook: (book: Book) => void;
+  onOpenStory: (story: InteractiveStory) => void;
   onOpenAiGenerator: () => void;
   onPromoteLevel: (nextLevel: RazLevel) => void;
 }
@@ -20,9 +29,11 @@ const STEP_KEYS = ['listen', 'speak', 'write', 'play', 'interact'] as const;
 export const BookShelf: React.FC<BookShelfProps> = ({
   profile,
   recommendation,
+  interactiveStory,
   progressMap,
   hasGeminiKey,
   onOpenBook,
+  onOpenStory,
   onOpenAiGenerator,
   onPromoteLevel,
 }) => {
@@ -51,6 +62,15 @@ export const BookShelf: React.FC<BookShelfProps> = ({
 
   const { levelUpCandidate } = recommendation;
   const currentSpec = RAZ_LEVEL_MAP[profile.currentLevel];
+
+  const storyTotalEndings = interactiveStory
+    ? Object.values(interactiveStory.nodes).filter((n) => n.isEnding).length
+    : 0;
+  const storyFoundEndings = interactiveStory
+    ? Object.values(interactiveStory.nodes).filter(
+        (n) => n.isEnding && (profile.completedStoryEndings ?? []).includes(`${interactiveStory.id}::${n.id}`)
+      ).length
+    : 0;
 
   return (
     <div>
@@ -89,6 +109,65 @@ export const BookShelf: React.FC<BookShelfProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Featured Choose-Your-Own-Adventure Interactive Story Banner */}
+      {interactiveStory && (
+        <section
+          className="card"
+          style={{
+            marginBottom: 18,
+            background: 'var(--brand-soft)',
+            borderColor: 'var(--brand)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 14,
+            padding: '16px 20px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 260px' }}>
+            <div
+              style={{
+                width: 58,
+                height: 58,
+                borderRadius: 18,
+                background: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.8rem',
+                boxShadow: '0 6px 14px rgba(0,0,0,0.08)',
+                flexShrink: 0,
+              }}
+            >
+              {interactiveStory.coverEmoji}
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="level-badge">✨ 自选剧情互动绘本 · RAZ {interactiveStory.level}</span>
+                <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--brand-deep)' }}>
+                  结局收集 {storyFoundEndings}/{storyTotalEndings}
+                </span>
+              </div>
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.15rem', marginTop: 4 }}>
+                {interactiveStory.title} · {interactiveStory.titleZh}
+              </div>
+              <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
+                {interactiveStory.subtitleZh}
+              </div>
+            </div>
+          </div>
+          <button
+            id="open-interactive-story-btn"
+            className="btn btn-primary"
+            onClick={() => onOpenStory(interactiveStory)}
+          >
+            <Compass size={19} />
+            <span>开始自选冒险</span>
+          </button>
+        </section>
+      )}
 
       {/* Adaptive Level-Up Challenge Card */}
       {levelUpCandidate.challengeBook && (

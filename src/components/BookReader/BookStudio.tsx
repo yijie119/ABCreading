@@ -121,8 +121,11 @@ export const BookStudio: React.FC<BookStudioProps> = ({
       {activeStep === 'speak' && (
         <SpeakStep
           book={book}
+          profile={profile}
           settings={settings}
           suggestedRate={suggestedRate}
+          savedWordSet={savedWordSet}
+          onSaveVocab={(entry) => onSaveVocab(entry, book.id)}
           onCompleteStep={(score) => handleCompleteAndAdvance('speak', score)}
         />
       )}
