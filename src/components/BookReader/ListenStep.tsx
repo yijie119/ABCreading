@@ -272,11 +272,21 @@ export const ListenStep: React.FC<ListenStepProps> = ({
                   </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button
+                  className="btn btn-gold btn-sm"
+                  style={{ minHeight: 36, padding: '6px 10px' }}
+                  onClick={() =>
+                    speakEnglish(selectedWord.word, { rate: 0.55, preferredVoiceName: settings.preferredVoiceName })
+                  }
+                  title="超慢速跟读这个词"
+                >
+                  <span>🐢 慢读</span>
+                </button>
                 <button
                   className="icon-btn"
                   onClick={() =>
-                    speakEnglish(selectedWord.word, { rate: 0.75, preferredVoiceName: settings.preferredVoiceName })
+                    speakEnglish(selectedWord.word, { rate: 0.9, preferredVoiceName: settings.preferredVoiceName })
                   }
                   aria-label="再听一遍单词"
                 >

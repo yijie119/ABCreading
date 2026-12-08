@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Volume2, Sparkles, Gamepad2, HelpCircle, CheckCircle2, Puzzle } from 'lucide-react';
 import type { Book, ParentSettings } from '../../types';
 import { speakEnglish } from '../../services/speech';
+import { playCorrect, playFanfare, playGentleRetry, playPop } from '../../services/sfx';
 
 interface PlayPracticeStepProps {
   book: Book;
@@ -29,6 +30,8 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
   const handlePopBubble = (word: string) => {
     if (!targetBubble) return;
     if (word === targetBubble.word) {
+      playPop();
+      playCorrect();
       setBubbleState({ word, status: 'correct' });
       setBubbleScore((s) => s + 1);
       speakEnglish(`Yay! ${word}!`, { rate: 0.9, preferredVoiceName: settings.preferredVoiceName });
@@ -42,10 +45,12 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
             preferredVoiceName: settings.preferredVoiceName,
           });
         } else {
+          playFanfare();
           setGameMode('match');
         }
       }, 850);
     } else {
+      playGentleRetry();
       setBubbleState({ word, status: 'wrong' });
       speakEnglish(targetBubble.word, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
       window.setTimeout(() => setBubbleState(null), 500);
@@ -73,8 +78,11 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
       const next = [...matchedWords, word];
       setMatchedWords(next);
       setSelectedLeft(null);
+      if (next.length === matchItems.length) playFanfare();
+      else playCorrect();
       speakEnglish(word, { rate: 0.85, preferredVoiceName: settings.preferredVoiceName });
     } else {
+      playGentleRetry();
       setSelectedLeft(null);
     }
   };
@@ -93,16 +101,21 @@ export const PlayPracticeStep: React.FC<PlayPracticeStepProps> = ({
     setPickedOption(optIdx);
     const isRight = optIdx === currentQuiz.correctIndex;
     if (isRight) {
+      playCorrect();
       setQuizCorrectCount((c) => c + 1);
       speakEnglish('Awesome job!', { rate: 0.92, preferredVoiceName: settings.preferredVoiceName });
+    } else {
+      playGentleRetry();
     }
   };
 
   const handleNextQuiz = () => {
     if (quizIdx + 1 < book.quiz.length) {
+      playPop();
       setQuizIdx((i) => i + 1);
       setPickedOption(null);
     } else {
+      playFanfare();
       const pct = Math.max(
         75,
         Math.round(((quizCorrectCount + bubbleScore) / Math.max(1, book.quiz.length + bubbleVocab.length)) * 100)

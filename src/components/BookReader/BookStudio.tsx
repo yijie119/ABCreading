@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Headphones, Mic, PenTool, Gamepad2, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Headphones, Mic, PenTool, Gamepad2, MessageCircle, Trophy, Volume2, VolumeX } from 'lucide-react';
 import type {
   Book,
   BookProgress,
@@ -8,6 +8,7 @@ import type {
   ParentSettings,
   WordEntry,
 } from '../../types';
+import { isSfxMuted, playFanfare, playPop, setSfxMuted } from '../../services/sfx';
 import { ListenStep } from './ListenStep';
 import { SpeakStep } from './SpeakStep';
 import { WriteStep } from './WriteStep';
@@ -46,7 +47,10 @@ export const BookStudio: React.FC<BookStudioProps> = ({
   onStepComplete,
 }) => {
   const [activeStep, setActiveStep] = useState<BookStep>('listen');
+  const [toastMsg, setToastMsg] = useState('');
+  const [muted, setMuted] = useState(() => isSfxMuted());
   const completedSteps = progress?.completedSteps ?? [];
+  const allStepsDone = completedSteps.length >= 5;
 
   useEffect(() => {
     const scroller = document.querySelector('.main-scroll-area');
@@ -54,13 +58,25 @@ export const BookStudio: React.FC<BookStudioProps> = ({
     else window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeStep]);
 
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    setSfxMuted(next);
+    if (!next) playPop();
+  };
+
   const handleCompleteAndAdvance = (step: BookStep, score?: number) => {
     onStepComplete(step, score);
+    playFanfare();
+    const label = STEPS.find((s) => s.key === step)?.label ?? '';
+    setToastMsg(`🎉 太棒了 ${profile.name}！完成「${label}」，获得星星奖励 ⭐`);
+    window.setTimeout(() => setToastMsg(''), 3200);
+
     const idx = STEPS.findIndex((s) => s.key === step);
     if (idx >= 0 && idx < STEPS.length - 1) {
       window.setTimeout(() => {
         setActiveStep(STEPS[idx + 1].key);
-      }, 650);
+      }, 900);
     }
   };
 
@@ -85,8 +101,68 @@ export const BookStudio: React.FC<BookStudioProps> = ({
           </div>
         </div>
 
-        <div style={{ width: 96 }} />
+        <button
+          className="icon-btn"
+          onClick={handleToggleMute}
+          title={muted ? '开启趣味音效' : '静音趣味音效'}
+          aria-label="切换音效"
+        >
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
       </div>
+
+      {/* Step Completion Celebration Toast */}
+      {toastMsg && (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: '12px 16px',
+            borderRadius: 16,
+            background: 'linear-gradient(90deg, var(--gold-soft), var(--success-soft))',
+            border: '2px solid var(--gold)',
+            color: '#4E3100',
+            fontWeight: 900,
+            fontSize: '0.96rem',
+            textAlign: 'center',
+            boxShadow: '0 8px 20px rgba(245, 176, 27, 0.2)',
+          }}
+        >
+          {toastMsg}
+        </div>
+      )}
+
+      {/* Grand Book-Completed Banner */}
+      {allStepsDone && (
+        <div
+          style={{
+            marginBottom: 14,
+            padding: '12px 16px',
+            borderRadius: 18,
+            background: 'linear-gradient(135deg, #FEF3C7 0%, #FCE7F3 100%)',
+            border: '2px solid #F5B01B',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Trophy size={26} color="#D97706" />
+            <div>
+              <div style={{ fontWeight: 900, color: '#78350F', fontSize: '0.98rem' }}>
+                🏆 恭喜 {profile.name} 全部通关《{book.titleZh}》！
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#92400E', fontWeight: 700 }}>
+                5/5 步大满贯！快回书架解锁新绘本或去贴纸屋贴新贴纸吧 ✨
+              </div>
+            </div>
+          </div>
+          <button className="btn btn-gold btn-sm" onClick={onBack}>
+            <span>回书架领奖</span>
+          </button>
+        </div>
+      )}
 
       {/* 5-Step Free-Jump Tab Bar */}
       <nav className="step-tabs" aria-label="绘本五步学习流程">
@@ -98,7 +174,10 @@ export const BookStudio: React.FC<BookStudioProps> = ({
               key={s.key}
               id={`step-tab-${s.key}`}
               className={`step-tab ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
-              onClick={() => setActiveStep(s.key)}
+              onClick={() => {
+                playPop();
+                setActiveStep(s.key);
+              }}
             >
               {s.icon}
               <span>{s.label}</span>

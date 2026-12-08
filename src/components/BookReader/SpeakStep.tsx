@@ -25,6 +25,7 @@ import {
 import { getPhonicsSyllables, lookupWordOffline } from '../../data/wordDictionary';
 import { gradeSpokenAudioWithGemini, translateWordWithGemini } from '../../services/gemini';
 import { encodePcmChunksToWavBlob } from '../../services/audioWav';
+import { playCorrect, playFanfare, playGentleRetry, playPop } from '../../services/sfx';
 import { BookIllustration } from '../BookIllustration';
 
 interface SpeakStepProps {
@@ -49,9 +50,10 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   onCompleteStep,
 }) => {
   const strictMode = profile.theme === 'michael';
+  const hasApiKey = Boolean(settings.geminiApiKey.trim());
   const speechSupported = isSpeechRecognitionSupported();
   const [mode, setMode] = useState<SpeakMode>(() =>
-    !speechSupported || isIosStandalonePwa() ? 'recorder' : 'recognition'
+    hasApiKey || !speechSupported || isIosStandalonePwa() ? 'recorder' : 'recognition'
   );
 
   const [pageIdx, setPageIdx] = useState(0);
@@ -325,6 +327,9 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
             const heard = (graded.spokenText || '').trim();
             const matched = evaluateSpokenSentence(activeSentence, heard, strictMode);
             const honestScore = heard ? Math.max(0, Math.min(100, Math.round(graded.score))) : 0;
+            if (honestScore >= 85) playFanfare();
+            else if (honestScore >= 65) playCorrect();
+            else playGentleRetry();
             setScoresByPage((prev) => ({
               ...prev,
               [activeIdx]: {
@@ -482,12 +487,13 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
               className={`btn btn-sm ${mode === 'recorder' ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => {
                 if (listening) return;
+                playPop();
                 setErrorMsg('');
                 setMode('recorder');
               }}
             >
               <Disc size={15} />
-              <span>录音跟读</span>
+              <span>{hasApiKey ? 'AI 录音评分' : '录音跟读'}</span>
             </button>
           </div>
         </div>
@@ -721,13 +727,27 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
             className="btn btn-soft"
             onClick={() =>
               speakEnglish(page.text, {
-                rate: Math.max(0.75, suggestedRate - 0.05),
+                rate: Math.max(0.85, suggestedRate),
                 preferredVoiceName: settings.preferredVoiceName,
               })
             }
           >
             <Volume2 size={19} />
             <span>先听示范</span>
+          </button>
+
+          <button
+            className="btn btn-gold btn-sm"
+            style={{ minHeight: 46 }}
+            onClick={() =>
+              speakEnglish(page.text, {
+                rate: 0.55,
+                preferredVoiceName: settings.preferredVoiceName,
+              })
+            }
+            title="超慢速逐词听示范"
+          >
+            <span>🐢 慢速听</span>
           </button>
 
           <button

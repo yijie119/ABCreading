@@ -257,6 +257,84 @@ Rules:
   }
 }
 
+export async function chatWithGeminiBuddyAudio(params: {
+  apiKey: string;
+  model: string;
+  profile: ChildProfile;
+  book?: Book;
+  history: ChatMessage[];
+  audioBlob: Blob;
+}): Promise<{ heardText: string; textEn: string; textZh: string }> {
+  const { apiKey, model, profile, book, history, audioBlob } = params;
+  const age = Math.max(4, new Date().getFullYear() - profile.birthYear);
+  const spec = RAZ_LEVEL_MAP[profile.currentLevel];
+
+  let uploadBlob = audioBlob;
+  const rawType = (audioBlob.type || '').split(';')[0].toLowerCase();
+  if (rawType !== 'audio/wav') {
+    const wavBlob = await tryDecodeBlobToWav(audioBlob, 16000);
+    if (wavBlob && wavBlob.size > 44) {
+      uploadBlob = wavBlob;
+    }
+  }
+  const buffer = await uploadBlob.arrayBuffer();
+  const base64 = arrayBufferToBase64(buffer);
+  const mimeType = (uploadBlob.type || 'audio/wav').split(';')[0] || 'audio/wav';
+
+  const systemInstruction = `You are "${profile.buddyName}", a joyful, warm English voice buddy talking with ${profile.name} (age ${age}, RAZ Level ${profile.currentLevel}).
+Interests: ${profile.interests.join(', ')}.
+Level guidance: ${spec.aiVoiceStyle}
+${
+  book
+    ? `Current picture book: "${book.title}" (Level ${book.level}). Story: ${book.pages
+        .map((p) => p.text)
+        .join(' ')}`
+    : 'Free conversation mode about their hobbies.'
+}
+Instructions:
+1. First transcribe what ${profile.name} actually said in the audio (English, Chinese, or mixed) into "heardText". If it's silence or unclear noise, set "heardText": "".
+2. Reply warmly in "textEn" using 1-2 super short, easy English sentences matching RAZ ${profile.currentLevel}, ending with 1 playful question. If they spoke Chinese or mixed languages, praise them first and gently model the simple English phrase!
+3. Provide a natural kid-friendly Chinese translation in "textZh".
+4. Return ONLY valid JSON: {"heardText": "...", "textEn": "...", "textZh": "..."}`;
+
+  const contents = [
+    ...history.slice(-6).map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.textEn }],
+    })),
+    {
+      role: 'user',
+      parts: [
+        {
+          inlineData: {
+            mimeType,
+            data: base64,
+          },
+        },
+        {
+          text: `Listen to ${profile.name}'s voice message and respond in JSON.`,
+        },
+      ],
+    },
+  ];
+
+  const raw = await callGeminiJson(apiKey, model, {
+    system_instruction: { parts: [{ text: systemInstruction }] },
+    contents,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.7,
+    },
+  });
+
+  const parsed = parseJsonFromMarkdown<{ heardText?: string; textEn?: string; textZh?: string }>(raw);
+  return {
+    heardText: (parsed.heardText || '').trim(),
+    textEn: (parsed.textEn || `Great job, ${profile.name}! Tell me more!`).trim(),
+    textZh: (parsed.textZh || '').trim(),
+  };
+}
+
 export async function evaluateWritingWithGemini(params: {
   apiKey: string;
   model: string;

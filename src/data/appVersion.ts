@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.9';
+export const APP_VERSION = 'v2.0';
 export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = 'iPad 录音直转标准 WAV 音频 + 过滤 Gemini 3 思考段落防 JSON 解析失败 + 失败展示详细原因';
+export const APP_RELEASE_HIGHLIGHTS = 'AI 语音聊升级 iPad 直录 WAV（中英混说听懂）+ 趣味音效与通关奖杯 + 跟读默认 AI 评分 & 🐢慢速示范 + AI 绘本分层插画';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version

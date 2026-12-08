@@ -12,6 +12,7 @@ import {
 import type { Book, ChildProfile, ParentSettings } from '../../types';
 import { speakEnglish } from '../../services/speech';
 import { evaluateWritingWithGemini } from '../../services/gemini';
+import { playCorrect, playFanfare, playGentleRetry, playPop } from '../../services/sfx';
 
 interface WriteStepProps {
   book: Book;
@@ -107,8 +108,10 @@ export const WriteStep: React.FC<WriteStepProps> = ({
     }
     speakEnglish(currentTraceWord.word, { rate: 0.78, preferredVoiceName: settings.preferredVoiceName });
     if (traceIdx < vocabList.length - 1) {
+      playCorrect();
       setTraceIdx((i) => i + 1);
     } else {
+      playFanfare();
       onCompleteStep(95);
     }
   };
@@ -136,10 +139,12 @@ export const WriteStep: React.FC<WriteStepProps> = ({
   const handlePickTile = (item: { ch: string; idx: number }) => {
     if (tileSuccess) return;
     if (pickedLetters.some((p) => p.idx === item.idx)) return;
+    playPop();
     const next = [...pickedLetters, item];
     setPickedLetters(next);
     const formed = next.map((p) => p.ch).join('');
     if (formed === currentTileWord.word.toLowerCase()) {
+      playCorrect();
       setTileSuccess(true);
       speakEnglish(`Great job! ${currentTileWord.word}`, {
         rate: 0.85,
@@ -161,6 +166,7 @@ export const WriteStep: React.FC<WriteStepProps> = ({
   const checkDictation = () => {
     const clean = dictInput.trim().toLowerCase();
     if (clean === currentDictWord.word.toLowerCase()) {
+      playCorrect();
       setDictFeedback('right');
       setDictSolved((s) => s + 1);
       speakEnglish(`Awesome! ${currentDictWord.word}`, {
@@ -168,6 +174,7 @@ export const WriteStep: React.FC<WriteStepProps> = ({
         preferredVoiceName: settings.preferredVoiceName,
       });
     } else {
+      playGentleRetry();
       setDictFeedback('wrong');
     }
   };
@@ -177,8 +184,10 @@ export const WriteStep: React.FC<WriteStepProps> = ({
     setDictHint(false);
     setDictFeedback('idle');
     if (dictIdx < vocabList.length - 1) {
+      playPop();
       setDictIdx((i) => i + 1);
     } else {
+      playFanfare();
       const score = Math.min(100, Math.max(80, Math.round(((dictSolved + 1) / vocabList.length) * 100)));
       onCompleteStep(score);
     }

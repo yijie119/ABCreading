@@ -15,10 +15,13 @@ import type { Book, ChatMessage, ChildProfile, ParentSettings } from '../../type
 import {
   buildGeminiAppHandoffPrompt,
   chatWithGeminiBuddy,
+  chatWithGeminiBuddyAudio,
   GeminiLiveVoiceSession,
   getOfflineBuddyReply,
   type LiveStatus,
 } from '../../services/gemini';
+import { encodePcmChunksToWavBlob } from '../../services/audioWav';
+import { playFanfare, playPop, playSparkle } from '../../services/sfx';
 import { speakEnglish, startListeningOnce, stopSpeaking } from '../../services/speech';
 
 interface InteractStepProps {
@@ -52,6 +55,8 @@ export const InteractStep: React.FC<InteractStepProps> = ({
 
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [volumeLevel, setVolumeLevel] = useState(0);
+  const [voiceError, setVoiceError] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveStatus>('idle');
@@ -62,14 +67,43 @@ export const InteractStep: React.FC<InteractStepProps> = ({
   const stopRecogRef = useRef<(() => void) | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
+  // Direct PCM WAV capture refs for rock-solid iPad Home-Screen PWA voice chat
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const pcmSampleRateRef = useRef<number>(44100);
+  const peakPcmRef = useRef<number>(0);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  const stopWavRecorder = () => {
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setVolumeLevel(0);
+  };
 
   useEffect(() => {
     return () => {
       stopSpeaking();
       stopRecogRef.current?.();
+      stopWavRecorder();
       liveSessionRef.current?.disconnect();
     };
   }, []);
@@ -78,6 +112,8 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     const clean = text.trim();
     if (!clean || isThinking) return;
 
+    playPop();
+    setVoiceError('');
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -113,6 +149,7 @@ export const InteractStep: React.FC<InteractStepProps> = ({
       };
       setMessages((prev) => [...prev, botMsg]);
       setTurnCount((c) => c + 1);
+      playSparkle();
 
       speakEnglish(reply.textEn, {
         rate: suggestedRate,
@@ -120,6 +157,7 @@ export const InteractStep: React.FC<InteractStepProps> = ({
       });
 
       if (turnCount + 1 >= 2 && onCompleteStep) {
+        playFanfare();
         onCompleteStep();
       }
     } catch {
@@ -143,13 +181,136 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     }
   };
 
+  // Start / stop reliable 16kHz PCM WAV voice input when Gemini Key is active
+  const handleToggleWavVoiceChat = async () => {
+    if (isListening) {
+      setIsListening(false);
+      stopWavRecorder();
+
+      if (pcmChunksRef.current.length === 0 || peakPcmRef.current < 0.015) {
+        setVoiceError('没有听到声音哦，点一下按钮大声说英语（或中英混说都可以），说完再点停止！');
+        return;
+      }
+
+      const wavBlob = encodePcmChunksToWavBlob(pcmChunksRef.current, pcmSampleRateRef.current, 16000);
+      setIsThinking(true);
+      setVoiceError('');
+      try {
+        const res = await chatWithGeminiBuddyAudio({
+          apiKey: settings.geminiApiKey,
+          model: settings.geminiModel,
+          profile,
+          book,
+          history: messages,
+          audioBlob: wavBlob,
+        });
+
+        const heard = res.heardText || '（语音消息）';
+        const userMsg: ChatMessage = {
+          id: `u-${Date.now()}`,
+          role: 'user',
+          textEn: `🎙️ ${heard}`,
+          timestamp: Date.now(),
+        };
+        const botMsg: ChatMessage = {
+          id: `a-${Date.now() + 1}`,
+          role: 'assistant',
+          textEn: res.textEn,
+          textZh: res.textZh,
+          timestamp: Date.now() + 1,
+        };
+        setMessages((prev) => [...prev, userMsg, botMsg]);
+        setTurnCount((c) => c + 1);
+        playSparkle();
+
+        speakEnglish(res.textEn, {
+          rate: suggestedRate,
+          preferredVoiceName: settings.preferredVoiceName,
+        });
+
+        if (turnCount + 1 >= 2 && onCompleteStep) {
+          playFanfare();
+          onCompleteStep();
+        }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        setVoiceError(`语音发送失败：${reason.slice(0, 110)}`);
+      } finally {
+        setIsThinking(false);
+      }
+      return;
+    }
+
+    stopSpeaking();
+    setVoiceError('');
+    pcmChunksRef.current = [];
+    peakPcmRef.current = 0;
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceError('当前浏览器不支持麦克风，请用 iPad Safari 打开。');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      mediaStreamRef.current = stream;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      pcmSampleRateRef.current = ctx.sampleRate || 44100;
+      await ctx.resume().catch(() => {});
+
+      const src = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      processor.onaudioprocess = (ev) => {
+        const input = ev.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(input.length);
+        let maxAbs = 0;
+        for (let i = 0; i < input.length; i++) {
+          const v = input[i];
+          copy[i] = v;
+          const a = Math.abs(v);
+          if (a > maxAbs) maxAbs = a;
+        }
+        if (maxAbs > peakPcmRef.current) peakPcmRef.current = maxAbs;
+        setVolumeLevel(Math.min(100, Math.round(maxAbs * 260)));
+        pcmChunksRef.current.push(copy);
+      };
+
+      src.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+      processorRef.current = processor;
+
+      playPop();
+      setIsListening(true);
+    } catch {
+      stopWavRecorder();
+      setIsListening(false);
+      setVoiceError('请在 iPad 弹窗中点击“允许”使用麦克风哦！');
+    }
+  };
+
   const handleToggleVoiceInput = () => {
+    if (hasApiKey) {
+      handleToggleWavVoiceChat();
+      return;
+    }
     if (isListening) {
       stopRecogRef.current?.();
       setIsListening(false);
       return;
     }
     stopSpeaking();
+    setVoiceError('');
     setIsListening(true);
     stopRecogRef.current = startListeningOnce({
       onInterim: (t) => setInputText(t),
@@ -157,7 +318,10 @@ export const InteractStep: React.FC<InteractStepProps> = ({
         setIsListening(false);
         handleSendUserMessage(spoken);
       },
-      onError: () => setIsListening(false),
+      onError: (msg) => {
+        setIsListening(false);
+        setVoiceError(msg);
+      },
       onEnd: () => setIsListening(false),
     });
   };
@@ -175,7 +339,13 @@ export const InteractStep: React.FC<InteractStepProps> = ({
     const session = new GeminiLiveVoiceSession({
       onStatus: (status, msg) => {
         setLiveStatus(status);
-        if (msg !== undefined) setLiveStatusMsg(msg);
+        if (msg !== undefined) {
+          setLiveStatusMsg(
+            status === 'error'
+              ? `${msg}（推荐直接点下方「🎙️ 说英语」按钮，同样由 Gemini 实时听音对话且 100% 稳定！）`
+              : msg
+          );
+        }
       },
       onTranscript: (role, text) => {
         if (!text.trim()) return;
@@ -219,25 +389,38 @@ export const InteractStep: React.FC<InteractStepProps> = ({
       ? ['Tell me about a fast bullet train!', 'Let’s fly a rocket to Mars!', 'I love playing baseball!']
       : ['I like yummy strawberry cake!', 'Tell me about a cute little bunny!', 'I love purple bows!'];
 
+  const latestAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {/* Top Dual-Mode Google AI Live Voice Panel */}
       <div className="voice-orb-card">
-        <div
+        <button
+          type="button"
           className={`voice-orb ${
             liveStatus === 'connected' || liveStatus === 'speaking' || isListening ? 'pulsing' : ''
           }`}
+          style={{ border: 'none', cursor: 'pointer' }}
+          title="点我重听伙伴刚才说的话"
+          onClick={() => {
+            if (latestAssistantMsg) {
+              speakEnglish(latestAssistantMsg.textEn, {
+                rate: suggestedRate,
+                preferredVoiceName: settings.preferredVoiceName,
+              });
+            }
+          }}
         >
           {profile.buddyEmoji}
-        </div>
+        </button>
         <div>
           <h2 style={{ fontSize: '1.3rem' }}>
             和 {profile.buddyName} 语音聊英语
           </h2>
           <p style={{ color: 'var(--ink-secondary)', fontSize: '0.9rem', fontWeight: 700, marginTop: 4 }}>
             {hasApiKey
-              ? '已连接 Google AI Studio 免费 Key！可以直接开启实时全双工语音通话，或用下方回合制语音对话。'
-              : '零 API 费用模式：可在下方直接用 iPad 原生语音和伙伴聊天，或一键把专属话题发给您的 Gemini 官方 App 开语音！'}
+              ? '已连接您的 Google AI Studio 免费 Key！点下方「🎙️ 说英语」可直接语音畅聊（中英混说也能听懂），点头像可随时重听！'
+              : '零 API 费用模式：可在下方直接聊天，或一键把专属话题发给您的 Gemini 官方 App 开语音！'}
           </p>
         </div>
 
@@ -247,19 +430,19 @@ export const InteractStep: React.FC<InteractStepProps> = ({
             <button
               id="gemini-live-call-btn"
               className={`btn ${
-                liveStatus === 'connected' || liveStatus === 'speaking' ? 'btn-accent' : 'btn-success'
+                liveStatus === 'connected' || liveStatus === 'speaking' ? 'btn-accent' : 'btn-soft'
               }`}
               onClick={handleToggleLiveCall}
             >
               {liveStatus === 'connected' || liveStatus === 'speaking' || liveStatus === 'connecting' ? (
                 <>
-                  <PhoneOff size={20} />
-                  <span>挂断实时语音</span>
+                  <PhoneOff size={18} />
+                  <span>挂断实时通话</span>
                 </>
               ) : (
                 <>
-                  <PhoneCall size={20} />
-                  <span>接通 Gemini 实时语音通话</span>
+                  <PhoneCall size={18} />
+                  <span>实验功能：Live 全双工通话</span>
                 </>
               )}
             </button>
@@ -278,7 +461,7 @@ export const InteractStep: React.FC<InteractStepProps> = ({
           </div>
         ) : null}
 
-        {/* Official Gemini App 1-Tap Handoff (Uses Existing Google AI Subscription at $0 API cost!) */}
+        {/* Official Gemini App 1-Tap Handoff */}
         <div
           style={{
             width: '100%',
@@ -315,14 +498,20 @@ export const InteractStep: React.FC<InteractStepProps> = ({
         </div>
       </div>
 
-      {/* Turn-based Interactive Voice Chat (Works Online with Gemini AND Offline with iPad Native Voice) */}
+      {/* Turn-based Interactive Voice Chat (WAV Audio -> Gemini when API Key is set!) */}
       <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
           <span className="pill" style={{ background: 'var(--brand-soft)', color: 'var(--brand-deep)' }}>
-            💬 应用内双语语音聊天（{hasApiKey ? 'Gemini AI 驱动' : 'iPad 离线语音伙伴'}）
+            💬 应用内双语语音聊天（{hasApiKey ? 'Gemini AI 真听音驱动 · 点单词可慢读' : 'iPad 本地语音伙伴'}）
           </span>
           {onCompleteStep && (
-            <button className="btn btn-gold btn-sm" onClick={onCompleteStep}>
+            <button
+              className="btn btn-gold btn-sm"
+              onClick={() => {
+                playFanfare();
+                onCompleteStep();
+              }}
+            >
               <Sparkles size={15} />
               <span>聊完拿星星</span>
             </button>
@@ -333,7 +522,28 @@ export const InteractStep: React.FC<InteractStepProps> = ({
           {messages.map((m) => (
             <div key={m.id} className={`chat-bubble ${m.role}`}>
               <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}>{m.textEn}</div>
+                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 600, display: 'flex', flexWrap: 'wrap', gap: '0 5px' }}>
+                  {m.role === 'assistant'
+                    ? m.textEn.split(/\s+/).map((tok, i) => (
+                        <span
+                          key={`${m.id}-${i}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            const clean = tok.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
+                            if (clean) {
+                              playPop();
+                              speakEnglish(clean, { rate: 0.68, preferredVoiceName: settings.preferredVoiceName });
+                            }
+                          }}
+                          style={{ cursor: 'pointer', borderRadius: 6, padding: '0 2px' }}
+                          title="点这个单词慢速听发音"
+                        >
+                          {tok}
+                        </span>
+                      ))
+                    : m.textEn}
+                </div>
                 {m.role === 'assistant' && (
                   <button
                     onClick={() =>
@@ -372,11 +582,55 @@ export const InteractStep: React.FC<InteractStepProps> = ({
           ))}
           {isThinking && (
             <div className="chat-bubble assistant">
-              <span>{profile.buddyName} 正在思考好玩的回答... ✨</span>
+              <span>{profile.buddyName} 正在认真听并思考好玩的回答... ✨</span>
             </div>
           )}
           <div ref={chatEndRef} />
         </div>
+
+        {/* Live Recording Volume Bar when listening */}
+        {isListening && hasApiKey && (
+          <div
+            style={{
+              marginTop: 10,
+              padding: '10px 14px',
+              borderRadius: 14,
+              background: 'var(--accent-soft)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <span style={{ fontWeight: 800, fontSize: '0.86rem', color: 'var(--accent)' }}>
+              🎙️ 正在录音（说英语或中英混说都行，说完点「说完发送」）
+            </span>
+            <div
+              style={{
+                flex: 1,
+                height: 10,
+                borderRadius: 999,
+                background: 'rgba(255,255,255,0.7)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  width: `${Math.max(8, volumeLevel)}%`,
+                  height: '100%',
+                  background: 'var(--accent)',
+                  borderRadius: 999,
+                  transition: 'width 80ms linear',
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {voiceError && (
+          <div style={{ marginTop: 8, color: 'var(--danger)', fontWeight: 800, fontSize: '0.84rem' }}>
+            {voiceError}
+          </div>
+        )}
 
         {/* Kid-friendly Quick Topic Chips */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
@@ -397,10 +651,11 @@ export const InteractStep: React.FC<InteractStepProps> = ({
             id="buddy-voice-input-btn"
             className={`btn ${isListening ? 'btn-accent' : 'btn-primary'}`}
             onClick={handleToggleVoiceInput}
+            disabled={isThinking}
             style={{ flexShrink: 0 }}
           >
             {isListening ? <MicOff size={20} /> : <Mic size={20} />}
-            <span>{isListening ? '听完了' : '说英语'}</span>
+            <span>{isListening ? (hasApiKey ? '说完发送' : '听完了') : '说英语'}</span>
           </button>
           <input
             className="input-field"
