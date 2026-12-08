@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.7';
+export const APP_VERSION = 'v1.8';
 export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = '彻底移除假 92 分 · 新增静音检测、纯录音自查与真实 AI/实时逐词评分';
+export const APP_RELEASE_HIGHLIGHTS = '升级 Google 最新 Gemini 模型（gemini-flash-latest / 3.5-flash-lite）+ 自动容错切换';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version

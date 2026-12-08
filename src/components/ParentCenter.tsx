@@ -513,8 +513,9 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                       value={modelDraft}
                       onChange={(e) => setModelDraft(e.target.value)}
                     >
-                      <option value="gemini-2.5-flash">gemini-2.5-flash（推荐 · 免费额度高）</option>
-                      <option value="gemini-2.0-flash">gemini-2.0-flash（快速稳定）</option>
+                      <option value="gemini-flash-latest">gemini-flash-latest（推荐 · 自动指向最新免费模型）</option>
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（新账号高免费额度 · 超快）</option>
+                      <option value="gemini-3.5-flash">gemini-3.5-flash（更强多模态与语音理解）</option>
                     </select>
                   </div>
 

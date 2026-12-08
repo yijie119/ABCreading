@@ -126,29 +126,43 @@ async function callGeminiJson(
   model: string,
   payload: Record<string, unknown>
 ): Promise<string> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const candidates = Array.from(
+    new Set([model, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'].filter(Boolean))
+  );
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let lastError = 'Gemini API 请求失败，请重试。';
 
-  if (!response.ok) {
+  for (const candidateModel of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      candidateModel
+    )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (response.ok) {
+      const data = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+      if (!text) {
+        throw new Error('Gemini 返回内容为空，请重试。');
+      }
+      return text;
+    }
+
     const errText = await response.text();
-    throw new Error(`Gemini API 请求失败 (${response.status}): ${errText.slice(0, 180)}`);
+    lastError = `Gemini API 请求失败 (${response.status}): ${errText.slice(0, 180)}`;
+    // Only retry next fallback model when model ID is 404/unavailable
+    if (response.status !== 404) {
+      throw new Error(lastError);
+    }
   }
 
-  const data = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-  if (!text) {
-    throw new Error('Gemini 返回内容为空，请重试。');
-  }
-  return text;
+  throw new Error(lastError);
 }
 
 function parseJsonFromMarkdown<T>(raw: string): T {

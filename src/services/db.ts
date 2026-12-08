@@ -163,7 +163,11 @@ export function loadSettings(): ParentSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as ParentSettings;
+    if (merged.geminiModel === 'gemini-2.5-flash' || merged.geminiModel === 'gemini-2.0-flash') {
+      merged.geminiModel = 'gemini-flash-latest';
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

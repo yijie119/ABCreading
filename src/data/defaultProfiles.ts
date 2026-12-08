@@ -49,7 +49,7 @@ export const DEFAULT_PROFILES: ChildProfile[] = [
 
 export const DEFAULT_SETTINGS: ParentSettings = {
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-flash-latest',
   eyeCareEnabled: true,
   eyeCareMinutes: 20,
   parentPin: '2026',
