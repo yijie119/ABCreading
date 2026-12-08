@@ -24,6 +24,7 @@ import {
 } from '../../services/speech';
 import { getPhonicsSyllables, lookupWordOffline } from '../../data/wordDictionary';
 import { gradeSpokenAudioWithGemini, translateWordWithGemini } from '../../services/gemini';
+import { encodePcmChunksToWavBlob } from '../../services/audioWav';
 import { BookIllustration } from '../BookIllustration';
 
 interface SpeakStepProps {
@@ -79,8 +80,12 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const pcmChunksRef = useRef<Float32Array[]>([]);
+  const pcmSampleRateRef = useRef<number>(44100);
   const volumeRafRef = useRef<number | null>(null);
   const peakVolumeRef = useRef<number>(0);
+  const peakPcmRef = useRef<number>(0);
   const chunksRef = useRef<Blob[]>([]);
 
   const page = book.pages[pageIdx] ?? book.pages[0];
@@ -93,6 +98,14 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       volumeRafRef.current = null;
     }
     setVolumeLevel(0);
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
@@ -167,6 +180,14 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
         volumeRafRef.current = null;
       }
       setVolumeLevel(0);
+      if (processorRef.current) {
+        try {
+          processorRef.current.disconnect();
+        } catch {
+          // ignore
+        }
+        processorRef.current = null;
+      }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
       }
@@ -179,6 +200,8 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
     const activeIdx = pageIdx;
     const activeSentence = page.text;
     peakVolumeRef.current = 0;
+    peakPcmRef.current = 0;
+    pcmChunksRef.current = [];
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setErrorMsg('当前浏览器不支持麦克风录音，请使用 iPad/iPhone Safari 打开 HTTPS 网址。');
@@ -198,10 +221,36 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       if (AudioCtx) {
         const ctx = new AudioCtx();
         audioCtxRef.current = ctx;
+        pcmSampleRateRef.current = ctx.sampleRate || 44100;
+        await ctx.resume().catch(() => {});
+
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         src.connect(analyser);
+
+        // Capture pure PCM samples for universal 16kHz WAV encoding (100% Gemini + Safari compatible)
+        const processor = ctx.createScriptProcessor(4096, 1, 1);
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
+        processor.onaudioprocess = (ev) => {
+          const input = ev.inputBuffer.getChannelData(0);
+          const copy = new Float32Array(input.length);
+          let maxAbs = 0;
+          for (let i = 0; i < input.length; i++) {
+            const v = input[i];
+            copy[i] = v;
+            const a = Math.abs(v);
+            if (a > maxAbs) maxAbs = a;
+          }
+          if (maxAbs > peakPcmRef.current) peakPcmRef.current = maxAbs;
+          pcmChunksRef.current.push(copy);
+        };
+        src.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(ctx.destination);
+        processorRef.current = processor;
+
         const data = new Uint8Array(analyser.frequencyBinCount);
         const tick = () => {
           analyser.getByteFrequencyData(data);
@@ -224,6 +273,14 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
       };
 
       recorder.onstop = async () => {
+        if (processorRef.current) {
+          try {
+            processorRef.current.disconnect();
+          } catch {
+            // ignore
+          }
+          processorRef.current = null;
+        }
         if (mediaStreamRef.current) {
           mediaStreamRef.current.getTracks().forEach((t) => t.stop());
           mediaStreamRef.current = null;
@@ -233,20 +290,27 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
           audioCtxRef.current = null;
         }
 
-        if (chunksRef.current.length === 0) {
+        const wavBlob =
+          pcmChunksRef.current.length > 0
+            ? encodePcmChunksToWavBlob(pcmChunksRef.current, pcmSampleRateRef.current, 16000)
+            : null;
+        const finalMime = recorder.mimeType || mimeType || 'audio/mp4';
+        const mediaBlob = chunksRef.current.length > 0 ? new Blob(chunksRef.current, { type: finalMime }) : null;
+
+        if (!wavBlob && !mediaBlob) {
           setErrorMsg('录音时间太短啦，点一下开始、读完句子后再点停止哦！');
           return;
         }
 
-        // Real silence check: never reward silence!
-        if (peakVolumeRef.current < 8) {
+        // Real silence check (using both analyser and raw PCM peak): never reward silence!
+        if (peakVolumeRef.current < 8 && peakPcmRef.current < 0.018) {
           setErrorMsg('没有检测到声音哦（可能是静音或离麦克风太远），请大声读一遍再停止！');
           return;
         }
 
-        const finalMime = recorder.mimeType || mimeType || 'audio/mp4';
-        const blob = new Blob(chunksRef.current, { type: finalMime });
-        const url = URL.createObjectURL(blob);
+        const playbackBlob = mediaBlob ?? wavBlob!;
+        const aiAudioBlob = wavBlob ?? mediaBlob!;
+        const url = URL.createObjectURL(playbackBlob);
         setRecordingUrls((prev) => ({ ...prev, [activeIdx]: url }));
 
         if (settings.geminiApiKey.trim()) {
@@ -255,7 +319,7 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
             const graded = await gradeSpokenAudioWithGemini({
               apiKey: settings.geminiApiKey,
               model: settings.geminiModel,
-              audioBlob: blob,
+              audioBlob: aiAudioBlob,
               targetSentence: activeSentence,
             });
             const heard = (graded.spokenText || '').trim();
@@ -272,7 +336,8 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
                 spoken: heard ? `AI 听到：“${heard}”` : 'AI 未听到清晰英文',
               },
             }));
-          } catch {
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
             setScoresByPage((prev) => ({
               ...prev,
               [activeIdx]: {
@@ -280,8 +345,8 @@ export const SpeakStep: React.FC<SpeakStepProps> = ({
                 score: 0,
                 flags: [],
                 missedWords: [],
-                praise: 'AI 评分网络请求失败，但您的原声录音已保存，请点「回放我的声音」对比示范！',
-                spoken: '离线原声回放模式（本次未打分）',
+                praise: 'AI 评分暂时失败，但原声录音已保存，可点「回放我的声音」对比示范。',
+                spoken: `详细原因：${reason.slice(0, 150)}`,
               },
             }));
           } finally {

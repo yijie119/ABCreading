@@ -1,5 +1,6 @@
 import type { Book, ChatMessage, ChildProfile, RazLevel } from '../types';
 import { RAZ_LEVEL_MAP } from '../data/razLevels';
+import { tryDecodeBlobToWav } from './audioWav';
 
 // =========================================================================
 // 1. Zero-API Mode: Official Gemini App Handoff Prompt Builder
@@ -127,7 +128,11 @@ async function callGeminiJson(
   payload: Record<string, unknown>
 ): Promise<string> {
   const candidates = Array.from(
-    new Set([model, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'].filter(Boolean))
+    new Set(
+      [model, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.6-flash'].filter(
+        Boolean
+      )
+    )
   );
 
   let lastError = 'Gemini API 请求失败，请重试。';
@@ -145,9 +150,16 @@ async function callGeminiJson(
 
     if (response.ok) {
       const data = (await response.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        }>;
       };
-      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+      const parts = data.candidates?.[0]?.content?.parts ?? [];
+      const nonThoughtText = parts
+        .filter((p) => !p.thought && typeof p.text === 'string')
+        .map((p) => p.text ?? '')
+        .join('');
+      const text = nonThoughtText || parts.map((p) => p.text ?? '').join('');
       if (!text) {
         throw new Error('Gemini 返回内容为空，请重试。');
       }
@@ -156,8 +168,8 @@ async function callGeminiJson(
 
     const errText = await response.text();
     lastError = `Gemini API 请求失败 (${response.status}): ${errText.slice(0, 180)}`;
-    // Only retry next fallback model when model ID is 404/unavailable
-    if (response.status !== 404) {
+    // Retry next fallback model when model ID is 404/unavailable or rate-limited (429)
+    if (response.status !== 404 && response.status !== 429) {
       throw new Error(lastError);
     }
   }
@@ -171,7 +183,16 @@ function parseJsonFromMarkdown<T>(raw: string): T {
     .replace(/^```\s*/i, '')
     .replace(/```\s*$/i, '')
     .trim();
-  return JSON.parse(cleaned) as T;
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1)) as T;
+    }
+    throw new Error(`AI 返回 JSON 解析失败: ${cleaned.slice(0, 100)}`);
+  }
 }
 
 export async function testGeminiApiKey(apiKey: string, model: string): Promise<boolean> {
@@ -456,9 +477,17 @@ export async function gradeSpokenAudioWithGemini(params: {
   targetSentence: string;
 }): Promise<{ spokenText: string; score: number; praiseZh: string }> {
   const { apiKey, model, audioBlob, targetSentence } = params;
-  const buffer = await audioBlob.arrayBuffer();
+  let uploadBlob = audioBlob;
+  const rawType = (audioBlob.type || '').split(';')[0].toLowerCase();
+  if (rawType !== 'audio/wav') {
+    const wavBlob = await tryDecodeBlobToWav(audioBlob, 16000);
+    if (wavBlob && wavBlob.size > 44) {
+      uploadBlob = wavBlob;
+    }
+  }
+  const buffer = await uploadBlob.arrayBuffer();
   const base64 = arrayBufferToBase64(buffer);
-  const mimeType = (audioBlob.type || 'audio/mp4').split(';')[0];
+  const mimeType = (uploadBlob.type || 'audio/wav').split(';')[0] || 'audio/wav';
 
   const raw = await callGeminiJson(apiKey, model, {
     contents: [
@@ -466,8 +495,8 @@ export async function gradeSpokenAudioWithGemini(params: {
         role: 'user',
         parts: [
           {
-            inline_data: {
-              mime_type: mimeType,
+            inlineData: {
+              mimeType,
               data: base64,
             },
           },
@@ -773,9 +802,11 @@ function floatTo16BitPCM(input: Float32Array): Int16Array {
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x2000;
   let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.byteLength));
+    binary += String.fromCharCode(...slice);
   }
   return btoa(binary);
 }

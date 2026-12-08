@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v1.8';
+export const APP_VERSION = 'v1.9';
 export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = '升级 Google 最新 Gemini 模型（gemini-flash-latest / 3.5-flash-lite）+ 自动容错切换';
+export const APP_RELEASE_HIGHLIGHTS = 'iPad 录音直转标准 WAV 音频 + 过滤 Gemini 3 思考段落防 JSON 解析失败 + 失败展示详细原因';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version
