@@ -2,6 +2,126 @@ import type { InteractiveStory } from '../types';
 
 export const INTERACTIVE_STORIES: InteractiveStory[] = [
   // =========================================================================
+  // MICHAEL'S BLACK HOLE SPACE ADVENTURE (RAZ D · Deep Space & Black Hole Physics)
+  // =========================================================================
+  {
+    id: 'adventure-michael-black-hole',
+    targetKid: 'michael',
+    level: 'D',
+    title: 'Voyage to the Giant Black Hole!',
+    titleZh: '勇闯巨型黑洞号',
+    subtitleZh: '全新太空黑洞硬核科幻冒险！探索吸积盘、引力弹弓、时间变慢与高能喷流（共 4 种宇宙科学结局）',
+    coverEmoji: '🌀',
+    accentColor: '#4F46E5',
+    startNodeId: 'bh-start',
+    nodes: {
+      'bh-start': {
+        id: 'bh-start',
+        text: 'Captain Michael spots a giant black hole on his telescope screen! A golden ring of hot gas swirls far in deep space.',
+        translationZh: 'Michael 船长在太空望远镜屏幕上发现了一个巨型黑洞！一圈炽热的金色气环正在深空远处飞速旋转。',
+        sceneTheme: 'observatory',
+        sceneEmojis: ['🔭', '🌀', '🌌'],
+        choices: [
+          {
+            labelEn: 'Fly Starship to the Safe Outer Orbit',
+            labelZh: '驾驶星际飞船飞往外圈安全轨道',
+            emoji: '🚀',
+            nextNodeId: 'bh-orbit',
+          },
+          {
+            labelEn: 'Launch the Smart Robot Space Probe',
+            labelZh: '发射智能机器人探测器靠近观测',
+            emoji: '🛰️',
+            nextNodeId: 'bh-probe',
+          },
+        ],
+      },
+      'bh-orbit': {
+        id: 'bh-orbit',
+        text: 'Whoosh! The silver starship cruises past colorful gas clouds. Ahead, the black hole pulls starlight into a bright golden ring!',
+        translationZh: '呼——！银色飞船掠过彩色星云。前方，黑洞把星光弯曲成了一道耀眼的金色光环！',
+        sceneTheme: 'blackhole',
+        sceneEmojis: ['🌀', '✨', '🚀'],
+        choices: [
+          {
+            labelEn: 'Ride the Outer Gravity Slingshot',
+            labelZh: '利用外围“引力弹弓”超级加速',
+            emoji: '💫',
+            nextNodeId: 'bh-end-slingshot',
+          },
+          {
+            labelEn: 'Follow the Twin Blue Light Beams',
+            labelZh: '追踪南北两极喷出的蓝色高能喷流',
+            emoji: '⚡',
+            nextNodeId: 'bh-end-jets',
+          },
+        ],
+      },
+      'bh-probe': {
+        id: 'bh-probe',
+        text: 'Beep-beep! The brave little robot probe flies closer to the dark boundary where gravity is super strong!',
+        translationZh: '哔哔！勇敢的小机器人探测器飞近黑暗边缘，那里的引力超级强大！',
+        sceneTheme: 'horizon',
+        sceneEmojis: ['🛰️', '🕳️', '⏱️'],
+        choices: [
+          {
+            labelEn: 'Test the Space Clock Near the Edge',
+            labelZh: '测试黑洞边缘神奇的“时间变慢”太空钟',
+            emoji: '⏱️',
+            nextNodeId: 'bh-end-time',
+          },
+          {
+            labelEn: 'Scan the Glowing Golden Gas Ring',
+            labelZh: '用激光扫描炽热旋转的黄金吸积盘',
+            emoji: '📷',
+            nextNodeId: 'bh-end-photo',
+          },
+        ],
+      },
+      'bh-end-slingshot': {
+        id: 'bh-end-slingshot',
+        text: 'Zoom! Michael uses the black hole gravity like a cosmic slingshot! His starship rockets safely toward a brand-new galaxy!',
+        translationZh: '嗖——！Michael 把黑洞外围引力当作宇宙弹弓！飞船借力安全弹射，飞向全新的星系！',
+        sceneTheme: 'wormhole',
+        sceneEmojis: ['🚀', '💫', '🌌'],
+        isEnding: true,
+        endingTitleZh: '结局 1：引力弹弓星际领航员',
+        endingBadgeEmoji: '💫',
+      },
+      'bh-end-jets': {
+        id: 'bh-end-jets',
+        text: 'Amazing! Twin blue plasma beams shoot millions of miles into space and light up a nursery of baby stars!',
+        translationZh: '太壮观了！两道蓝色等离子喷流射向数百万英里外的太空，点亮了一片恒星诞生的摇篮！',
+        sceneTheme: 'jets',
+        sceneEmojis: ['⚡', '🌟', '🔭'],
+        isEnding: true,
+        endingTitleZh: '结局 2：黑洞双极喷流追光者',
+        endingBadgeEmoji: '⚡',
+      },
+      'bh-end-time': {
+        id: 'bh-end-time',
+        text: 'Whoa! Near the giant black hole, the probe clock ticks slower than clocks on Earth! Scientists cheer for Michael’s big discovery!',
+        translationZh: '哇！在巨型黑洞附近，探测器上的时钟比地球上走得更慢！科学家们为 Michael 的重大发现欢呼！',
+        sceneTheme: 'horizon',
+        sceneEmojis: ['⏱️', '🧑‍🔬', '🏆'],
+        isEnding: true,
+        endingTitleZh: '结局 3：时空弯曲小物理学家',
+        endingBadgeEmoji: '⏱️',
+      },
+      'bh-end-photo': {
+        id: 'bh-end-photo',
+        text: 'Click! The robot probe beams back a crystal-clear photo of the golden ring around the dark shadow! It makes world news!',
+        translationZh: '咔嚓！机器人探测器传回了暗影周围金色光环的高清照片，登上了全世界科学头条！',
+        sceneTheme: 'blackhole',
+        sceneEmojis: ['📷', '🌀', '🌍'],
+        isEnding: true,
+        endingTitleZh: '结局 4：黑洞金环首席摄影师',
+        endingBadgeEmoji: '🌀',
+      },
+    },
+  },
+
+  // =========================================================================
   // MICHAEL'S INTERACTIVE ADVENTURE (RAZ C-D · Trains + Planes + Baseball + Space)
   // =========================================================================
   {

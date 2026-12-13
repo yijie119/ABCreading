@@ -466,7 +466,12 @@ export const InteractStep: React.FC<InteractStepProps> = ({
   const quickChips = book
     ? book.conversationStarters.map((s) => s.en)
     : profile.theme === 'michael'
-      ? ['Tell me about a fast bullet train!', 'Let’s fly a rocket to Mars!', 'I love playing baseball!']
+      ? [
+          'Tell me a cool secret about black holes!',
+          'Let’s fly a rocket to Mars!',
+          'Tell me about a fast bullet train!',
+          'I love playing baseball!',
+        ]
       : ['I like yummy strawberry cake!', 'Tell me about a cute little bunny!', 'I love purple bows!'];
 
   const latestAssistantMsg = [...messages].reverse().find((m) => m.role === 'assistant');

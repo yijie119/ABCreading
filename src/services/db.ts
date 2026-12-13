@@ -75,9 +75,33 @@ export async function initDatabase(): Promise<{
       await db.put('profiles', profile);
     }
     profiles = [...DEFAULT_PROFILES];
+    try {
+      localStorage.setItem('abcreading_migrated_blackhole_v1', '1');
+    } catch {
+      // ignore
+    }
   } else {
     // Keep Michael first, Lucy second
     profiles.sort((a, b) => (a.id === 'michael' ? -1 : b.id === 'michael' ? 1 : 0));
+
+    // One-time non-destructive migration: add Black Hole interest chip to Michael's existing profile
+    try {
+      if (localStorage.getItem('abcreading_migrated_blackhole_v1') !== '1') {
+        const michael = profiles.find((p) => p.id === 'michael');
+        const bhTag = '黑洞宇宙 Black Hole';
+        if (michael && !michael.interests.some((t) => t.toLowerCase().includes('black hole') || t.includes('黑洞'))) {
+          const updatedMichael: ChildProfile = {
+            ...michael,
+            interests: [...michael.interests, bhTag],
+          };
+          await db.put('profiles', updatedMichael);
+          profiles = profiles.map((p) => (p.id === 'michael' ? updatedMichael : p));
+        }
+        localStorage.setItem('abcreading_migrated_blackhole_v1', '1');
+      }
+    } catch {
+      // ignore storage restrictions
+    }
   }
 
   const customBooks = await db.getAll('customBooks');

@@ -21,7 +21,7 @@ export const AiBookGeneratorModal: React.FC<AiBookGeneratorModalProps> = ({
 }) => {
   const [topic, setTopic] = useState(
     profile.theme === 'michael'
-      ? 'Super fast Japanese Shinkansen bullet train adventure'
+      ? 'Exploring a giant cosmic black hole with a glowing golden gas ring'
       : 'Cute little bunny and kitty sharing yummy cupcakes'
   );
   const [level, setLevel] = useState<RazLevel>(profile.currentLevel);
@@ -31,10 +31,11 @@ export const AiBookGeneratorModal: React.FC<AiBookGeneratorModalProps> = ({
   const quickIdeas =
     profile.theme === 'michael'
       ? [
+          '星际飞船穿越发光吸积盘探索黑洞',
+          '太空望远镜发现超大质量黑洞与虫洞',
           '新干线电车穿越海底隧道',
           '超级喷气客机飞越雪山',
           '棒球少年击出绝杀全垒打',
-          '土星光环与太空空间站探险',
         ]
       : [
           '小兔子和小熊做草莓布丁',

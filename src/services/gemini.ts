@@ -64,10 +64,24 @@ export function getOfflineBuddyReply(
       textZh: `砰！全垒打！你更喜欢挥棒击球还是投球呀？`,
     };
   }
+  if (
+    lower.includes('black hole') ||
+    lower.includes('blackhole') ||
+    lower.includes('gravity') ||
+    lower.includes('galaxy') ||
+    lower.includes('黑洞') ||
+    lower.includes('引力') ||
+    lower.includes('银河')
+  ) {
+    return {
+      textEn: `Whoa, a giant black hole! Its gravity is so strong that even fast light cannot escape! Would you send a robot probe or watch through a space telescope?`,
+      textZh: `哇，巨型黑洞！它的引力超级强，连跑得最快的光都逃不出来！你想派机器人探测器过去，还是用太空望远镜观测呀？`,
+    };
+  }
   if (lower.includes('space') || lower.includes('mars') || lower.includes('rocket') || lower.includes('太空')) {
     return {
-      textEn: `3, 2, 1, blast off! What cool tool should our Mars rover bring?`,
-      textZh: `3、2、1，发射！我们的火星车应该带什么酷装备呢？`,
+      textEn: `3, 2, 1, blast off! Do you want to explore red Mars or fly near a glowing black hole?`,
+      textZh: `3、2、1，发射！你想去探索红色的火星，还是飞到发光的黑洞附近看看？`,
     };
   }
   if (lower.includes('cake') || lower.includes('ice') || lower.includes('strawberry') || lower.includes('吃') || lower.includes('蛋糕')) {

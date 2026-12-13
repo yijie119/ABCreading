@@ -83,7 +83,25 @@ export interface StoryNode {
   id: string;
   text: string;
   translationZh: string;
-  sceneTheme: 'station' | 'jet' | 'tunnel' | 'stadium' | 'mars' | 'saturn' | 'sakura' | 'bakery' | 'icecream' | 'bowroom' | 'teaparty' | 'candy';
+  sceneTheme:
+    | 'station'
+    | 'jet'
+    | 'tunnel'
+    | 'stadium'
+    | 'mars'
+    | 'saturn'
+    | 'observatory'
+    | 'starship'
+    | 'blackhole'
+    | 'horizon'
+    | 'jets'
+    | 'wormhole'
+    | 'sakura'
+    | 'bakery'
+    | 'icecream'
+    | 'bowroom'
+    | 'teaparty'
+    | 'candy';
   sceneEmojis: string[];
   choices?: [StoryChoice, StoryChoice];
   isEnding?: boolean;

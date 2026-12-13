@@ -14,7 +14,7 @@ import { BookIllustration } from './BookIllustration';
 interface BookShelfProps {
   profile: ChildProfile;
   recommendation: AdaptiveRecommendation;
-  interactiveStory?: InteractiveStory;
+  interactiveStories: InteractiveStory[];
   progressMap: Map<string, BookProgress>;
   hasGeminiKey: boolean;
   onOpenBook: (book: Book) => void;
@@ -29,7 +29,7 @@ const STEP_KEYS = ['listen', 'speak', 'write', 'play', 'interact'] as const;
 export const BookShelf: React.FC<BookShelfProps> = ({
   profile,
   recommendation,
-  interactiveStory,
+  interactiveStories,
   progressMap,
   hasGeminiKey,
   onOpenBook,
@@ -63,15 +63,6 @@ export const BookShelf: React.FC<BookShelfProps> = ({
   const { levelUpCandidate } = recommendation;
   const currentSpec = RAZ_LEVEL_MAP[profile.currentLevel];
 
-  const storyTotalEndings = interactiveStory
-    ? Object.values(interactiveStory.nodes).filter((n) => n.isEnding).length
-    : 0;
-  const storyFoundEndings = interactiveStory
-    ? Object.values(interactiveStory.nodes).filter(
-        (n) => n.isEnding && (profile.completedStoryEndings ?? []).includes(`${interactiveStory.id}::${n.id}`)
-      ).length
-    : 0;
-
   return (
     <div>
       {/* Personalized Kid Welcome Banner */}
@@ -84,7 +75,7 @@ export const BookShelf: React.FC<BookShelfProps> = ({
             </h1>
             <p style={{ color: 'var(--ink-secondary)', fontSize: '0.94rem', fontWeight: 700, marginTop: 2 }}>
               {profile.theme === 'michael'
-                ? '今天想开电车、飞冲云霄，还是探索火星？'
+                ? '今天想探索神秘黑洞、登陆火星，还是开新干线冲上云霄？'
                 : '今天想做草莓蛋糕、樱花野餐，还是和小猫玩？'}
             </p>
             <div className="hero-meta">
@@ -110,63 +101,98 @@ export const BookShelf: React.FC<BookShelfProps> = ({
         </div>
       </section>
 
-      {/* Featured Choose-Your-Own-Adventure Interactive Story Banner */}
-      {interactiveStory && (
-        <section
-          className="card"
+      {/* Featured Choose-Your-Own-Adventure Interactive Story Cards */}
+      {interactiveStories.length > 0 && (
+        <div
           style={{
-            marginBottom: 18,
-            background: 'var(--brand-soft)',
-            borderColor: 'var(--brand)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            display: 'grid',
+            gridTemplateColumns:
+              interactiveStories.length > 1 ? 'repeat(auto-fit, minmax(320px, 1fr))' : '1fr',
             gap: 14,
-            padding: '16px 20px',
+            marginBottom: 18,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 260px' }}>
-            <div
-              style={{
-                width: 58,
-                height: 58,
-                borderRadius: 18,
-                background: '#FFFFFF',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.8rem',
-                boxShadow: '0 6px 14px rgba(0,0,0,0.08)',
-                flexShrink: 0,
-              }}
-            >
-              {interactiveStory.coverEmoji}
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span className="level-badge">✨ 自选剧情互动绘本 · RAZ {interactiveStory.level}</span>
-                <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--brand-deep)' }}>
-                  结局收集 {storyFoundEndings}/{storyTotalEndings}
-                </span>
-              </div>
-              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.15rem', marginTop: 4 }}>
-                {interactiveStory.title} · {interactiveStory.titleZh}
-              </div>
-              <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
-                {interactiveStory.subtitleZh}
-              </div>
-            </div>
-          </div>
-          <button
-            id="open-interactive-story-btn"
-            className="btn btn-primary"
-            onClick={() => onOpenStory(interactiveStory)}
-          >
-            <Compass size={19} />
-            <span>开始自选冒险</span>
-          </button>
-        </section>
+          {interactiveStories.map((story) => {
+            const storyTotalEndings = Object.values(story.nodes).filter((n) => n.isEnding).length;
+            const storyFoundEndings = Object.values(story.nodes).filter(
+              (n) => n.isEnding && (profile.completedStoryEndings ?? []).includes(`${story.id}::${n.id}`)
+            ).length;
+            const isBlackHole = story.id === 'adventure-michael-black-hole';
+
+            return (
+              <section
+                key={story.id}
+                className="card"
+                style={{
+                  background: isBlackHole
+                    ? 'linear-gradient(135deg, #EEF2FF 0%, #E0E7FF 100%)'
+                    : 'var(--brand-soft)',
+                  borderColor: isBlackHole ? '#6366F1' : 'var(--brand)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 14,
+                  padding: '16px 20px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 240px' }}>
+                  <div
+                    style={{
+                      width: 56,
+                      height: 56,
+                      borderRadius: 18,
+                      background: isBlackHole ? '#1E1B4B' : '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '1.8rem',
+                      boxShadow: '0 6px 14px rgba(0,0,0,0.1)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {story.coverEmoji}
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span
+                        className="level-badge"
+                        style={isBlackHole ? { background: '#4338CA', color: '#FFFFFF' } : undefined}
+                      >
+                        {isBlackHole ? '🌀 全新黑洞科幻冒险' : '✨ 自选剧情互动绘本'} · RAZ {story.level}
+                      </span>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--brand-deep)' }}>
+                        结局收集 {storyFoundEndings}/{storyTotalEndings}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontWeight: 700,
+                        fontSize: '1.12rem',
+                        marginTop: 4,
+                      }}
+                    >
+                      {story.title} · {story.titleZh}
+                    </div>
+                    <div style={{ fontSize: '0.83rem', color: 'var(--ink-secondary)', fontWeight: 700 }}>
+                      {story.subtitleZh}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  id={`open-interactive-story-${story.id}`}
+                  className="btn btn-primary"
+                  style={isBlackHole ? { background: '#4338CA' } : undefined}
+                  onClick={() => onOpenStory(story)}
+                >
+                  <Compass size={19} />
+                  <span>开始自选冒险</span>
+                </button>
+              </section>
+            );
+          })}
+        </div>
       )}
 
       {/* Adaptive Level-Up Challenge Card */}

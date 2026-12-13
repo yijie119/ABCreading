@@ -141,8 +141,8 @@ export function App() {
     [activeStoryId]
   );
 
-  const kidStory = useMemo<InteractiveStory | undefined>(
-    () => (activeProfile ? INTERACTIVE_STORIES.find((s) => s.targetKid === activeProfile.theme) : undefined),
+  const kidStories = useMemo<InteractiveStory[]>(
+    () => (activeProfile ? INTERACTIVE_STORIES.filter((s) => s.targetKid === activeProfile.theme) : []),
     [activeProfile]
   );
 
@@ -383,7 +383,7 @@ export function App() {
             <BookShelf
               profile={activeProfile}
               recommendation={recommendation}
-              interactiveStory={kidStory}
+              interactiveStories={kidStories}
               progressMap={childProgressMap}
               hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
               onOpenBook={(book) => setActiveBookId(book.id)}

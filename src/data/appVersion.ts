@@ -1,6 +1,6 @@
-export const APP_VERSION = 'v2.1';
-export const APP_RELEASE_DATE = '2026-12-08';
-export const APP_RELEASE_HIGHLIGHTS = '全面体检升级：修复听绘本末页误跳/刷星/虚高底分/连胜天数与内存泄漏 + iPad 录音与游乐场语音重构 + 实时语音升级 Gemini 4 Live + 首屏包体瘦身';
+export const APP_VERSION = 'v2.2';
+export const APP_RELEASE_DATE = '2026-12-13';
+export const APP_RELEASE_HIGHLIGHTS = '哥哥专属上新：新增 RAZ D《神秘的黑洞大探险》精绘绘本 + 自选剧情《勇闯巨型黑洞号》（4 种宇宙结局）+ 黄金黑洞与深空望远镜收集贴纸';
 
 /**
  * Safely force-refreshes static PWA caches & Service Worker to pull the latest version

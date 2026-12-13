@@ -608,7 +608,268 @@ export function renderMichaelScene(sceneKey: string): React.ReactNode | null {
         </svg>
       );
 
+    // =========================================================================
+    // BOOK 9: Mystery of the Black Hole (Space & Black Hole Science)
+    // =========================================================================
+    case 'bh-telescope':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="bhObsSky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#050816" />
+              <stop offset="100%" stopColor="#1E1B4B" />
+            </linearGradient>
+          </defs>
+          <rect width="400" height="300" fill="url(#bhObsSky)" />
+          {/* Twinkling Starfield */}
+          {[[38, 34], [92, 58], [154, 24], [218, 46], [356, 38], [372, 118], [58, 122], [140, 108]].map(([sx, sy], i) => (
+            <circle key={i} cx={sx} cy={sy} r={i % 2 === 0 ? 2.5 : 1.8} fill="#FEF08A" />
+          ))}
+          {/* Distant Spiral Galaxy with Mysterious Golden Core */}
+          <g transform="translate(292, 78) rotate(-18)">
+            <ellipse cx="0" cy="0" rx="64" ry="26" fill="#818CF8" opacity="0.22" />
+            <ellipse cx="0" cy="0" rx="44" ry="17" fill="none" stroke="#C084FC" strokeWidth="3" strokeDasharray="16 8" />
+            <ellipse cx="0" cy="0" rx="22" ry="9" fill="#F59E0B" opacity="0.85" />
+            <circle cx="0" cy="0" r="6" fill="#020617" stroke="#FDE047" strokeWidth="2" />
+          </g>
+          {/* Telescope Sight Cone */}
+          <polygon points="164,148 258,56 326,98" fill="#38BDF8" opacity="0.14" />
+          {/* Observatory Dome Silhouette */}
+          <path d="M0 242 Q200 198 400 242 L400 300 L0 300 Z" fill="#1E293B" />
+          <path d="M18 252 A112 96 0 0 1 224 252 Z" fill="#334155" stroke="#64748B" strokeWidth="3" />
+          {/* Giant Space Telescope Tube */}
+          <g transform="translate(128, 186) rotate(-32)">
+            <rect x="-14" y="-18" width="92" height="36" rx="8" fill="#F8FAFC" stroke="#1E3A8A" strokeWidth="3" />
+            <rect x="18" y="-18" width="18" height="36" fill="#2563EB" />
+            <rect x="74" y="-22" width="12" height="44" rx="4" fill="#F59E0B" />
+            <ellipse cx="86" cy="0" rx="5" ry="18" fill="#38BDF8" />
+          </g>
+          <rect x="116" y="196" width="18" height="58" rx="4" fill="#475569" />
+          {/* Young Explorer Michael looking up in awe */}
+          <g transform="translate(82, 224)">
+            <circle cx="0" cy="-16" r="14" fill="#FDE68A" stroke="#1E293B" strokeWidth="2.4" />
+            <path d="M-14 -20 Q0 -34 14 -20 Z" fill="#2563EB" />
+            <rect x="-12" y="-2" width="24" height="32" rx="8" fill="#3B82F6" />
+          </g>
+        </svg>
+      );
+
+    case 'bh-starship':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="nebulaBg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#090D24" />
+              <stop offset="55%" stopColor="#31104F" />
+              <stop offset="100%" stopColor="#0F294A" />
+            </linearGradient>
+          </defs>
+          <rect width="400" height="300" fill="url(#nebulaBg)" />
+          {/* Colorful Nebula Gas Clouds */}
+          <ellipse cx="104" cy="78" rx="76" ry="38" fill="#A855F7" opacity="0.26" />
+          <ellipse cx="308" cy="218" rx="88" ry="42" fill="#38BDF8" opacity="0.24" />
+          <ellipse cx="268" cy="66" rx="62" ry="28" fill="#EC4899" opacity="0.2" />
+          {/* Bright Stars */}
+          {[[46, 48], [138, 36], [234, 48], [348, 64], [62, 236], [176, 256], [354, 152]].map(([sx, sy], i) => (
+            <circle key={i} cx={sx} cy={sy} r={i % 2 === 0 ? 3.2 : 2.2} fill="#FEF08A" />
+          ))}
+          {/* Sleek Silver Starship */}
+          <g transform="translate(204, 154) rotate(-10)">
+            {/* Thruster flame */}
+            <polygon points="-112,-14 -168,0 -112,14" fill="#38BDF8" opacity="0.85" />
+            <polygon points="-112,-7 -144,0 -112,7" fill="#FEF08A" />
+            {/* Swept wings */}
+            <polygon points="-58,-24 -96,-68 -12,-26" fill="#E2E8F0" stroke="#1E3A8A" strokeWidth="2.8" />
+            <polygon points="-58,24 -96,68 -12,26" fill="#CBD5E1" stroke="#1E3A8A" strokeWidth="2.8" />
+            {/* Hull */}
+            <path d="M-112 -24 L42 -24 C86 -24 114 -10 122 0 C114 10 86 24 42 24 L-112 24 Z" fill="#F8FAFC" stroke="#1E3A8A" strokeWidth="3.2" />
+            <rect x="-96" y="-7" width="128" height="14" rx="5" fill="#F97316" />
+            {/* Glowing Cockpit Dome */}
+            <ellipse cx="58" cy="-4" rx="28" ry="15" fill="#38BDF8" stroke="#1E3A8A" strokeWidth="2.8" />
+            <ellipse cx="64" cy="-8" rx="12" ry="5" fill="#E0F2FE" />
+          </g>
+        </svg>
+      );
+
+    case 'bh-disk':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="300" fill="#050714" />
+          {[[32, 42], [88, 28], [344, 40], [366, 248], [48, 256], [134, 268], [296, 26]].map(([sx, sy], i) => (
+            <circle key={i} cx={sx} cy={sy} r="2.3" fill="#FFFFFF" opacity="0.9" />
+          ))}
+          {/* Outer Warm Glow Halo */}
+          <circle cx="200" cy="150" r="108" fill="#F97316" opacity="0.16" />
+          <circle cx="200" cy="150" r="82" fill="#FACC15" opacity="0.2" />
+          {/* Gravitational-Lensed Upper & Lower Golden Arch */}
+          <ellipse cx="200" cy="150" rx="76" ry="68" fill="none" stroke="#FB923C" strokeWidth="14" opacity="0.65" />
+          <ellipse cx="200" cy="150" rx="70" ry="62" fill="none" stroke="#FDE047" strokeWidth="6" opacity="0.9" />
+          {/* Swirling Accretion Disk (Back + Pitch-Black Shadow + Front Ring) */}
+          <g transform="rotate(-14 200 150)">
+            <ellipse cx="200" cy="150" rx="156" ry="38" fill="none" stroke="#EA580C" strokeWidth="22" opacity="0.72" />
+            <ellipse cx="200" cy="150" rx="136" ry="30" fill="none" stroke="#FACC15" strokeWidth="12" />
+            <ellipse cx="200" cy="150" rx="118" ry="23" fill="none" stroke="#FEF9C3" strokeWidth="5" />
+          </g>
+          {/* Pitch-Black Event Horizon Sphere */}
+          <circle cx="200" cy="150" r="46" fill="#000000" stroke="#FDE047" strokeWidth="3.5" />
+          {/* Front Crossing Hot Gas Ribbon */}
+          <path
+            d="M54 176 Q200 206 346 138"
+            fill="none"
+            stroke="#FDBA74"
+            strokeWidth="12"
+            strokeLinecap="round"
+          />
+          <path
+            d="M66 175 Q200 202 336 140"
+            fill="none"
+            stroke="#FEF9C3"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case 'bh-horizon':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="300" fill="#060919" />
+          {/* Curved Gravity Grid Funnel Lines */}
+          {[72, 102, 134].map((r, idx) => (
+            <circle
+              key={r}
+              cx="210"
+              cy="152"
+              r={r}
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="1.8"
+              strokeDasharray="6 8"
+              opacity={0.48 - idx * 0.1}
+            />
+          ))}
+          {/* Light Beams Spiraling Inward Under Strong Gravity! */}
+          <path d="M24 52 Q132 48 168 116" fill="none" stroke="#FEF08A" strokeWidth="4.5" strokeLinecap="round" />
+          <path d="M376 68 Q286 72 252 122" fill="none" stroke="#FEF08A" strokeWidth="4.5" strokeLinecap="round" />
+          <path d="M44 244 Q140 232 174 184" fill="none" stroke="#38BDF8" strokeWidth="4" strokeLinecap="round" />
+          <path d="M364 238 Q278 228 244 182" fill="none" stroke="#F472B6" strokeWidth="4" strokeLinecap="round" />
+          {/* Photon sparkles being pulled inward */}
+          {[[96, 58], [142, 86], [316, 78], [272, 102], [108, 232], [308, 226]].map(([lx, ly], i) => (
+            <circle key={i} cx={lx} cy={ly} r="4.5" fill="#FEF9C3" />
+          ))}
+          {/* Black Hole Center & Photon Ring */}
+          <circle cx="210" cy="152" r="56" fill="#F97316" opacity="0.28" />
+          <circle cx="210" cy="152" r="46" fill="#000000" stroke="#FACC15" strokeWidth="4.5" />
+          <circle cx="210" cy="152" r="38" fill="none" stroke="#FB923C" strokeWidth="2" opacity="0.7" />
+        </svg>
+      );
+
+    case 'bh-jets':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="300" fill="#050816" />
+          {[[36, 46], [82, 134], [344, 58], [362, 186], [56, 252], [326, 258]].map(([sx, sy], i) => (
+            <circle key={i} cx={sx} cy={sy} r="2.4" fill="#FEF08A" />
+          ))}
+          {/* Safe Outer Orbit Ring */}
+          <ellipse cx="214" cy="152" rx="164" ry="86" fill="none" stroke="#22C55E" strokeWidth="2.8" strokeDasharray="9 8" opacity="0.8" />
+          {/* Twin Relativistic Plasma Beams Shooting into Space! */}
+          <polygon points="204,118 224,118 256,0 172,0" fill="#38BDF8" opacity="0.45" />
+          <polygon points="209,118 219,118 236,0 192,0" fill="#E0F2FE" opacity="0.9" />
+          <polygon points="204,186 224,186 256,300 172,300" fill="#38BDF8" opacity="0.45" />
+          <polygon points="209,186 219,186 236,300 192,300" fill="#E0F2FE" opacity="0.9" />
+          {/* Glowing Accretion Disk & Black Hole */}
+          <ellipse cx="214" cy="152" rx="92" ry="26" fill="none" stroke="#F97316" strokeWidth="14" transform="rotate(-10 214 152)" />
+          <ellipse cx="214" cy="152" rx="80" ry="20" fill="none" stroke="#FDE047" strokeWidth="5" transform="rotate(-10 214 152)" />
+          <circle cx="214" cy="152" r="34" fill="#000000" stroke="#FACC15" strokeWidth="3.5" />
+          {/* Michael's Starship Cruising Safely Along the Green Safe Orbit */}
+          <g transform="translate(66, 118) rotate(-24)">
+            <path d="M-28 -10 L18 -10 C30 -10 38 -4 42 0 C38 4 30 10 18 10 L-28 10 Z" fill="#F8FAFC" stroke="#1E3A8A" strokeWidth="2.4" />
+            <polygon points="-16,-10 -28,-24 -4,-10" fill="#F97316" />
+            <polygon points="-16,10 -28,24 -4,10" fill="#F97316" />
+            <ellipse cx="18" cy="-2" rx="9" ry="5" fill="#38BDF8" />
+          </g>
+        </svg>
+      );
+
+    case 'bh-discover':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="300" fill="#0B132B" />
+          {[[44, 38], [136, 26], [244, 42], [356, 36], [52, 186]].map(([sx, sy], i) => (
+            <circle key={i} cx={sx} cy={sy} r="2.4" fill="#FEF08A" />
+          ))}
+          {/*Cute Robot Space Probe Beaming First Black Hole Map */}
+          <g transform="translate(106, 108)">
+            <rect x="-56" y="-10" width="34" height="20" rx="3" fill="#2563EB" stroke="#93C5FD" strokeWidth="2" />
+            <rect x="22" y="-10" width="34" height="20" rx="3" fill="#2563EB" stroke="#93C5FD" strokeWidth="2" />
+            <circle cx="0" cy="0" r="24" fill="#F8FAFC" stroke="#334155" strokeWidth="3" />
+            <circle cx="6" cy="-2" r="10" fill="#38BDF8" stroke="#1E3A8A" strokeWidth="2.5" />
+            <line x1="0" y1="-24" x2="0" y2="-40" stroke="#F59E0B" strokeWidth="3" />
+            <circle cx="0" cy="-43" r="5" fill="#FDE047" />
+          </g>
+          {/* Signal waves */}
+          {[1, 2, 3].map((s) => (
+            <path
+              key={s}
+              d={`M${142 + s * 28},${116 + s * 12} A24,24 0 0 1 ${156 + s * 28},${138 + s * 12}`}
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+          ))}
+          {/* Science Control Screen on Earth Showing the Golden Black Hole Map! */}
+          <g transform="translate(216, 128)">
+            <rect x="0" y="0" width="156" height="106" rx="14" fill="#1E293B" stroke="#38BDF8" strokeWidth="3.5" />
+            <ellipse cx="78" cy="52" rx="46" ry="18" fill="none" stroke="#F97316" strokeWidth="8" transform="rotate(-12 78 52)" />
+            <circle cx="78" cy="52" r="18" fill="#000000" stroke="#FDE047" strokeWidth="3" />
+            {/* Cheering Scientists */}
+            <circle cx="34" cy="134" r="13" fill="#FDE68A" />
+            <rect x="22" y="147" width="24" height="28" rx="6" fill="#F8FAFC" />
+            <circle cx="122" cy="134" r="13" fill="#FDE68A" />
+            <rect x="110" y="147" width="24" height="28" rx="6" fill="#38BDF8" />
+          </g>
+        </svg>
+      );
+
+    case 'bh-wormhole':
+      return (
+        <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="wormholeGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#090D24" />
+              <stop offset="50%" stopColor="#3B0764" />
+              <stop offset="100%" stopColor="#082F49" />
+            </linearGradient>
+          </defs>
+          <rect width="400" height="300" fill="url(#wormholeGrad)" />
+          {/* Swirling Star-Bridge Portal Rings */}
+          {[118, 92, 68, 46].map((r, i) => (
+            <circle
+              key={r}
+              cx="210"
+              cy="150"
+              r={r}
+              fill="none"
+              stroke={i % 2 === 0 ? '#38BDF8' : '#C084FC'}
+              strokeWidth={6 - i}
+              strokeDasharray={i % 2 === 0 ? '20 10' : undefined}
+              opacity={0.85}
+            />
+          ))}
+          <circle cx="210" cy="150" r="28" fill="#FEF9C3" />
+          {/* Starship Surfing the Gravity Slingshot / Star Bridge */}
+          <g transform="translate(116, 158) rotate(-14)">
+            <polygon points="-44,-8 -74,0 -44,8" fill="#FACC15" />
+            <path d="M-44 -14 L24 -14 C44 -14 56 -5 60 0 C56 5 44 14 24 14 L-44 14 Z" fill="#F8FAFC" stroke="#1E3A8A" strokeWidth="2.8" />
+            <ellipse cx="28" cy="-3" rx="12" ry="6" fill="#38BDF8" />
+          </g>
+        </svg>
+      );
+
     default:
       return null;
   }
 }
+
